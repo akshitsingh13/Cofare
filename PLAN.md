@@ -44,7 +44,7 @@ Phone app, React Native (Expo), written in TypeScript. Server: Node.js and Expre
 ## Parts (build in this order)
 
 - [x] 0. Setup
-- [ ] 1. Sign up and log in
+- [x] 1. Sign up and log in
 - [ ] 2. Three bottom tabs: Create, Rides, Profile
 - [ ] 3. Create tab: make a ride request
 - [ ] 4. Rides tab: see other rides and my rides
@@ -78,3 +78,25 @@ Create the Supabase project, turn off its Data API, and put the connection strin
 2. Number not found: ask the user to sign up.
 3. Wrong password: show an error.
 4. Correct: user is logged in. No OTP.
+
+### Part 1.1: Date of Birth Selection
+1. Instead of manually entering the date of birth, provide a button to open a calendar interface.
+2. The calendar should allow the user to select the date, month, and year.
+3. The selected date should be displayed in the DD-MM-YYYY format.
+4. Use three separate fields for day, month, and year for better user experience.
+
+### Part 1.2: Forget Password   
+1. In the login page, add a "Forgot Password?" button.
+2. Tap on the button, user should be taken to a new page where he can enter his phone number.
+3. Server should generate a new OTP and send it to the user.
+4. User enters the OTP and is able to reset his password. Generate a new random password for the user.
+5. The new password should be displayed to the user after successful reset. And the user should be logged in with the new password.
+
+### Part 1.2.1: Reset Password
+1. After the OTP verification I dont want the server generating a new password i want the user to create a new password and confirm it by re typing it in a new feild below the password field
+2. After the password and confirm password field has been filled tap on submit, this should reset the password and the user should be logged in with the new password.
+
+### Part 1.3: Password Confirmation
+1. While creating the password user should also view the password and retype it below to confirm the password
+
+### Part 2: 

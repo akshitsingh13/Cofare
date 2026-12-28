@@ -11,3 +11,21 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  gender       String
+  dateOfBirth  DateTime
+  phoneNumber  String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+}
+
+model Otp {
+  id          String   @id @default(uuid())
+  phoneNumber String   @unique
+  codeHash    String
+  expiresAt   DateTime
+  attempts    Int      @default(0)
+}

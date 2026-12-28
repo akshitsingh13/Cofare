@@ -1,22 +1,19 @@
 import "dotenv/config";
 import express, { Request, Response } from "express";
 import cors from "cors";
-import { Pool } from "pg";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "../generated/prisma/client";
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-});
-
-const adapter = new PrismaPg(pool);
-const prisma = new PrismaClient({ adapter });
+import { prisma } from "./prisma";
+import { authRouter } from "./routes/auth";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
 app.use(cors());
 app.use(express.json());
+
+app.use((req: Request, _res: Response, next) => {
+  console.log(`${req.method} ${req.url}`);
+  next();
+});
 
 app.get("/health", async (_req: Request, res: Response) => {
   try {
@@ -27,6 +24,8 @@ app.get("/health", async (_req: Request, res: Response) => {
     res.status(500).json({ status: "error" });
   }
 });
+
+app.use("/auth", authRouter);
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on http://0.0.0.0:${PORT}`);

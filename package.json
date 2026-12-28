@@ -1,0 +1,7 @@
+{
+  "name": "cofare",
+  "private": true,
+  "scripts": {
+    "dev": "bash dev.sh"
+  }
+}
