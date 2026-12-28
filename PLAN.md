@@ -45,7 +45,7 @@ Phone app, React Native (Expo), written in TypeScript. Server: Node.js and Expre
 
 - [x] 0. Setup
 - [x] 1. Sign up and log in
-- [ ] 2. Three bottom tabs: Create, Rides, Profile
+- [x] 2. Three bottom tabs: Create, Rides, Profile
 - [ ] 3. Create tab: make a ride request
 - [ ] 4. Rides tab: see other rides and my rides
 - [ ] 5. Request or Ask, then accept or reject, and show status
@@ -99,4 +99,40 @@ Create the Supabase project, turn off its Data API, and put the connection strin
 ### Part 1.3: Password Confirmation
 1. While creating the password user should also view the password and retype it below to confirm the password
 
-### Part 2: 
+### Part 2: Bottom Navigation Bar
+1. Create a bottom navigation bar with three tabs: Create, Rides, and Profile.
+2. The Create tab should be the default tab after login 
+3. For now each tab should show a simple text. Tapping on a tab should switch between them.
+
+### Part 2.1: Floating Bar
+1. The bottom navigation bar should be floating
+
+### Part 3: Create a ride
+
+Screen (in this order)
+1. Pickup: tap the map to drop a pin, then type a short name
+2. Drop: same as pickup
+3. Date
+4. Time: "from" and "to" (the same value means an exact time)
+5. Vehicle: Auto or Cab
+6. Seats free for others
+7. "Create ride" button
+
+On tap
+1. App checks nothing is empty
+2. Button is disabled until the server replies
+3. App sends the details to the server
+4. Server takes creatorId from the logged-in user, not from the app
+5. Server checks the rules below
+6. Save the ride with status "open"
+7. Show "Ride created" and open it in the Rides tab
+
+Server rules
+- "from" is in the future, and at most 7 days ahead
+- "to" is not before "from", and at most 2 hours after it
+- Pickup and drop have valid coordinates and are not the same place
+- Seats: Auto 1-2, Cab 1-3
+- No other open ride by this user at an overlapping time
+
+If something fails
+- Show which field is wrong and keep what the user typed

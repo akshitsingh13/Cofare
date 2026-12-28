@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
-import { Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, SafeAreaView, StyleSheet, Text } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as SecureStore from "expo-secure-store";
 import { AuthResponse, AuthUser } from "./src/api";
 import { SignUpScreen } from "./src/screens/SignUpScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ForgotPasswordScreen } from "./src/screens/ForgotPasswordScreen";
+import { CreateScreen } from "./src/screens/CreateScreen";
+import { RidesScreen } from "./src/screens/RidesScreen";
+import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { BottomTabBar, TabName } from "./src/components/BottomTabBar";
 
 const TOKEN_KEY = "cofare_token";
 const USER_KEY = "cofare_user";
@@ -15,7 +19,18 @@ export default function App() {
     "signup"
   );
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [activeTab, setActiveTab] = useState<TabName>("create");
   const [loading, setLoading] = useState(true);
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    fadeAnim.setValue(0);
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 180,
+      useNativeDriver: true,
+    }).start();
+  }, [activeTab, fadeAnim]);
 
   useEffect(() => {
     async function loadSession() {
@@ -38,12 +53,14 @@ export default function App() {
   async function handleAuthSuccess(auth: AuthResponse) {
     await SecureStore.setItemAsync(TOKEN_KEY, auth.token);
     await SecureStore.setItemAsync(USER_KEY, JSON.stringify(auth.user));
+    setActiveTab("create");
     setUser(auth.user);
   }
 
   async function handleLogout() {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     await SecureStore.deleteItemAsync(USER_KEY);
+    setActiveTab("create");
     setUser(null);
   }
 
@@ -58,13 +75,15 @@ export default function App() {
 
   if (user) {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.loggedInBox}>
-          <Text style={styles.welcome}>Welcome, {user.name}!</Text>
-          <Pressable style={styles.logoutButton} onPress={handleLogout}>
-            <Text style={styles.logoutText}>Log out</Text>
-          </Pressable>
-        </View>
+      <SafeAreaView style={styles.mainContainer}>
+        <Animated.View style={[styles.tabContent, { opacity: fadeAnim }]}>
+          {activeTab === "create" && <CreateScreen />}
+          {activeTab === "rides" && <RidesScreen />}
+          {activeTab === "profile" && (
+            <ProfileScreen onLogout={handleLogout} />
+          )}
+        </Animated.View>
+        <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />
         <StatusBar style="auto" />
       </SafeAreaView>
     );
@@ -102,24 +121,11 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
     justifyContent: "center",
   },
-  loggedInBox: {
-    padding: 24,
-    alignItems: "center",
-    gap: 16,
+  mainContainer: {
+    flex: 1,
+    backgroundColor: "#ffffff",
   },
-  welcome: {
-    fontSize: 24,
-    fontWeight: "bold",
-  },
-  logoutButton: {
-    backgroundColor: "#111827",
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
-  },
-  logoutText: {
-    color: "#ffffff",
-    fontSize: 16,
-    fontWeight: "600",
+  tabContent: {
+    flex: 1,
   },
 });
