@@ -19,7 +19,9 @@ model User {
   dateOfBirth  DateTime
   phoneNumber  String   @unique
   passwordHash String
-  createdAt    DateTime @default(now())
+  createdAt    DateTime      @default(now())
+  rides        Ride[]
+  joinRequests JoinRequest[]
 }
 
 model Otp {
@@ -28,4 +30,35 @@ model Otp {
   codeHash    String
   expiresAt   DateTime
   attempts    Int      @default(0)
+}
+
+model Ride {
+  id         String   @id @default(uuid())
+  creatorId  String
+  creator    User     @relation(fields: [creatorId], references: [id])
+  pickupName String
+  pickupLat  Float
+  pickupLng  Float
+  dropName   String
+  dropLat    Float
+  dropLng    Float
+  departFrom DateTime
+  departTo   DateTime
+  vehicle    String
+  seats      Int
+  status       String        @default("open")
+  createdAt    DateTime      @default(now())
+  joinRequests JoinRequest[]
+}
+
+model JoinRequest {
+  id        String   @id @default(uuid())
+  rideId    String
+  ride      Ride     @relation(fields: [rideId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+
+  @@unique([rideId, userId])
 }

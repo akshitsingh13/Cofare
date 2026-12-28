@@ -19,7 +19,9 @@ export default function App() {
     "signup"
   );
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabName>("create");
+  const [ridesRefreshKey, setRidesRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const fadeAnim = useRef(new Animated.Value(1)).current;
 
@@ -35,9 +37,10 @@ export default function App() {
   useEffect(() => {
     async function loadSession() {
       try {
-        const token = await SecureStore.getItemAsync(TOKEN_KEY);
+        const savedToken = await SecureStore.getItemAsync(TOKEN_KEY);
         const savedUser = await SecureStore.getItemAsync(USER_KEY);
-        if (token && savedUser) {
+        if (savedToken && savedUser) {
+          setToken(savedToken);
           setUser(JSON.parse(savedUser) as AuthUser);
         }
       } catch {
@@ -54,6 +57,7 @@ export default function App() {
     await SecureStore.setItemAsync(TOKEN_KEY, auth.token);
     await SecureStore.setItemAsync(USER_KEY, JSON.stringify(auth.user));
     setActiveTab("create");
+    setToken(auth.token);
     setUser(auth.user);
   }
 
@@ -61,6 +65,7 @@ export default function App() {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     await SecureStore.deleteItemAsync(USER_KEY);
     setActiveTab("create");
+    setToken(null);
     setUser(null);
   }
 
@@ -73,12 +78,22 @@ export default function App() {
     );
   }
 
-  if (user) {
+  if (user && token) {
     return (
       <SafeAreaView style={styles.mainContainer}>
         <Animated.View style={[styles.tabContent, { opacity: fadeAnim }]}>
-          {activeTab === "create" && <CreateScreen />}
-          {activeTab === "rides" && <RidesScreen />}
+          {activeTab === "create" && (
+            <CreateScreen
+              token={token}
+              onRideCreated={() => {
+                setRidesRefreshKey((prev) => prev + 1);
+                setActiveTab("rides");
+              }}
+            />
+          )}
+          {activeTab === "rides" && (
+            <RidesScreen token={token} refreshKey={ridesRefreshKey} />
+          )}
           {activeTab === "profile" && (
             <ProfileScreen onLogout={handleLogout} />
           )}

@@ -14,13 +14,99 @@ export type AuthResponse = {
 
 type ErrorBody = {
   error?: string;
+  field?: string;
 };
 
-async function postJson<T>(path: string, body: object): Promise<T> {
+export type Ride = {
+  id: string;
+  creatorId: string;
+  pickupName: string;
+  pickupLat: number;
+  pickupLng: number;
+  dropName: string;
+  dropLat: number;
+  dropLng: number;
+  departFrom: string;
+  departTo: string;
+  vehicle: string;
+  seats: number;
+  status: string;
+};
+
+export type CreateRidePayload = {
+  pickupName: string;
+  pickupLat: number;
+  pickupLng: number;
+  dropName: string;
+  dropLat: number;
+  dropLng: number;
+  departFrom: string;
+  departTo: string;
+  vehicle: "Auto" | "Cab";
+  seats: number;
+};
+
+export type PublicCreator = {
+  id: string;
+  name: string;
+  firstName: string;
+  age: number;
+  gender: string;
+};
+
+export type PublicRide = Ride & {
+  creator: PublicCreator;
+};
+
+export type MyRequestedRide = {
+  id: string;
+  status: string;
+  ride: PublicRide;
+};
+
+export class ApiFieldError extends Error {
+  field?: string;
+
+  constructor(message: string, field?: string) {
+    super(message);
+    this.field = field;
+  }
+}
+
+async function postJson<T>(
+  path: string,
+  body: object,
+  token?: string
+): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   const response = await fetch(`${SERVER_URL}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
+  });
+
+  const data = (await response.json()) as T & ErrorBody;
+  if (!response.ok) {
+    throw new ApiFieldError(
+      data.error || "Request failed. Please try again.",
+      data.field
+    );
+  }
+  return data;
+}
+
+async function getJson<T>(path: string, token: string): Promise<T> {
+  const response = await fetch(`${SERVER_URL}${path}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
   });
 
   const data = (await response.json()) as T & ErrorBody;
@@ -80,4 +166,34 @@ export function resetPasswordWithOtp(
     otp,
     newPassword,
   });
+}
+
+export function createRide(
+  token: string,
+  payload: CreateRidePayload
+): Promise<{ ride: Ride }> {
+  return postJson<{ ride: Ride }>("/rides", payload, token);
+}
+
+export function fetchFindRides(
+  token: string
+): Promise<{ rides: PublicRide[] }> {
+  return getJson<{ rides: PublicRide[] }>("/rides", token);
+}
+
+export function fetchMyRides(token: string): Promise<{
+  createdRides: Ride[];
+  requestedRides: MyRequestedRide[];
+}> {
+  return getJson<{
+    createdRides: Ride[];
+    requestedRides: MyRequestedRide[];
+  }>("/rides/mine", token);
+}
+
+export function cancelRide(
+  token: string,
+  rideId: string
+): Promise<{ ride: Ride }> {
+  return postJson<{ ride: Ride }>(`/rides/${rideId}/cancel`, {}, token);
 }

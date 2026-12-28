@@ -46,8 +46,8 @@ Phone app, React Native (Expo), written in TypeScript. Server: Node.js and Expre
 - [x] 0. Setup
 - [x] 1. Sign up and log in
 - [x] 2. Three bottom tabs: Create, Rides, Profile
-- [ ] 3. Create tab: make a ride request
-- [ ] 4. Rides tab: see other rides and my rides
+- [x] 3. Create tab: make a ride request
+- [x] 4. Rides tab: see other rides and my rides
 - [ ] 5. Request or Ask, then accept or reject, and show status
 - [ ] 6. Chat
 - [ ] 7. Profile tab: view and edit my details
@@ -136,3 +136,31 @@ Server rules
 
 If something fails
 - Show which field is wrong and keep what the user typed
+
+### Part 3.1: Location Grant Access and By Default City
+1. So i want that the user gives access to their location.
+2. Based on that the by default city selected should be that city.
+3. Based on the city selected the map should zoom into that city.
+4. Provide a search bar to search for a different city.
+5. Based on the city selected the pickup and drop locations should be within that city.
+6. The maps UX experience is pretty bad it doesnt feel nice like we can only see the pin after clicking somwhere the pin should move along with the map and should also show the name of that location.
+
+### Part 4: Rides tab
+
+Find rides
+- Shows other people's rides that are open and not yet over
+- Soonest first, pull down to refresh
+- Card: pickup → drop, date and time range, vehicle, seats left,
+  creator's first name
+- Tap a card: map with both pins, creator's name, age and gender
+- Empty state: "No rides yet. Create one."
+
+My rides
+- Rides I created: status, and a Cancel button
+- Rides I asked about or requested: status of my request
+
+Server rules
+- Only logged-in users can see rides
+- Never send phone numbers or password hashes
+- Send age, not date of birth
+- Only the creator can cancel their ride
