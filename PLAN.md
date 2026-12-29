@@ -48,7 +48,7 @@ Phone app, React Native (Expo), written in TypeScript. Server: Node.js and Expre
 - [x] 2. Three bottom tabs: Create, Rides, Profile
 - [x] 3. Create tab: make a ride request
 - [x] 4. Rides tab: see other rides and my rides
-- [ ] 5. Request or Ask, then accept or reject, and show status
+- [x] 5. Request or Ask, then accept or reject, and show status
 - [ ] 6. Chat
 - [ ] 7. Profile tab: view and edit my details
 
@@ -164,3 +164,28 @@ Server rules
 - Never send phone numbers or password hashes
 - Send age, not date of birth
 - Only the creator can cancel their ride
+
+### Part 5: Request, accept, reject
+
+Requester
+1. Open ride details, tap "Request to join"
+2. Status shows "pending" under My rides
+3. Can withdraw while pending, or leave after being accepted
+
+Creator
+1. My rides shows the number of pending requests on each ride
+2. Tap a ride to see each requester's name, age and gender
+3. Tap Accept or Reject
+
+Status changes
+- pending → accepted or rejected (creator only)
+- pending or accepted → withdrawn (requester only)
+
+Server rules
+- Cannot request your own ride
+- One request per user per ride; no asking again after rejected
+- Ride must be open and not yet over
+- On Accept: check a seat is still free, inside a transaction
+- When seats run out, ride becomes "full"
+- If an accepted person leaves, ride becomes "open" again
+- If the creator cancels, requesters see "ride cancelled"

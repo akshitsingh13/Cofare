@@ -11,12 +11,14 @@ import {
 } from "react-native";
 import {
   cancelRide,
+  CreatedRideWithRequests,
   fetchFindRides,
   fetchMyRides,
   MyRequestedRide,
   PublicRide,
-  Ride,
+  withdrawJoinRequest,
 } from "../api";
+import { CreatorRideModal } from "../components/CreatorRideModal";
 import { RideDetailModal } from "../components/RideDetailModal";
 
 type Props = {
@@ -46,11 +48,15 @@ function formatDateTimeRange(fromIso: string, toIso: string): string {
 export function RidesScreen({ token, refreshKey }: Props) {
   const [section, setSection] = useState<Section>("find");
   const [findRides, setFindRides] = useState<PublicRide[]>([]);
-  const [createdRides, setCreatedRides] = useState<Ride[]>([]);
+  const [createdRides, setCreatedRides] = useState<CreatedRideWithRequests[]>(
+    []
+  );
   const [requestedRides, setRequestedRides] = useState<MyRequestedRide[]>([]);
   const [selectedRide, setSelectedRide] = useState<PublicRide | null>(null);
+  const [selectedCreatedRide, setSelectedCreatedRide] =
+    useState<CreatedRideWithRequests | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const loadData = useCallback(async () => {
@@ -76,7 +82,7 @@ export function RidesScreen({ token, refreshKey }: Props) {
   }, [loadData, refreshKey]);
 
   async function handleCancelRide(rideId: string) {
-    setCancellingId(rideId);
+    setBusyId(rideId);
     try {
       await cancelRide(token, rideId);
       await loadData();
@@ -86,7 +92,22 @@ export function RidesScreen({ token, refreshKey }: Props) {
         err instanceof Error ? err.message : "Could not cancel ride."
       );
     } finally {
-      setCancellingId(null);
+      setBusyId(null);
+    }
+  }
+
+  async function handleWithdraw(requestId: string) {
+    setBusyId(requestId);
+    try {
+      await withdrawJoinRequest(token, requestId);
+      await loadData();
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        err instanceof Error ? err.message : "Could not update request."
+      );
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -177,7 +198,11 @@ export function RidesScreen({ token, refreshKey }: Props) {
             </Text>
           ) : (
             createdRides.map((ride) => (
-              <View key={ride.id} style={styles.card}>
+              <Pressable
+                key={ride.id}
+                style={styles.card}
+                onPress={() => setSelectedCreatedRide(ride)}
+              >
                 <Text style={styles.routeText}>
                   {ride.pickupName} → {ride.dropName}
                 </Text>
@@ -188,21 +213,25 @@ export function RidesScreen({ token, refreshKey }: Props) {
                   {ride.vehicle} • {ride.seats} seat(s) • Status:{" "}
                   <Text style={styles.statusBold}>{ride.status}</Text>
                 </Text>
+                <Text style={styles.pendingText}>
+                  {ride.pendingCount} pending request(s) — tap to view
+                </Text>
+
                 {ride.status === "open" && (
                   <Pressable
                     style={[
                       styles.cancelButton,
-                      cancellingId === ride.id && styles.buttonDisabled,
+                      busyId === ride.id && styles.buttonDisabled,
                     ]}
-                    disabled={cancellingId === ride.id}
+                    disabled={busyId === ride.id}
                     onPress={() => handleCancelRide(ride.id)}
                   >
                     <Text style={styles.cancelText}>
-                      {cancellingId === ride.id ? "Cancelling..." : "Cancel"}
+                      {busyId === ride.id ? "Cancelling..." : "Cancel"}
                     </Text>
                   </Pressable>
                 )}
-              </View>
+              </Pressable>
             ))
           )}
 
@@ -227,6 +256,26 @@ export function RidesScreen({ token, refreshKey }: Props) {
                   By {reqItem.ride.creator.firstName} • Request status:{" "}
                   <Text style={styles.statusBold}>{reqItem.status}</Text>
                 </Text>
+
+                {(reqItem.status === "pending" ||
+                  reqItem.status === "accepted") && (
+                  <Pressable
+                    style={[
+                      styles.cancelButton,
+                      busyId === reqItem.id && styles.buttonDisabled,
+                    ]}
+                    disabled={busyId === reqItem.id}
+                    onPress={() => handleWithdraw(reqItem.id)}
+                  >
+                    <Text style={styles.cancelText}>
+                      {busyId === reqItem.id
+                        ? "Updating..."
+                        : reqItem.status === "pending"
+                        ? "Withdraw"
+                        : "Leave"}
+                    </Text>
+                  </Pressable>
+                )}
               </View>
             ))
           )}
@@ -234,8 +283,17 @@ export function RidesScreen({ token, refreshKey }: Props) {
       )}
 
       <RideDetailModal
+        token={token}
         ride={selectedRide}
         onClose={() => setSelectedRide(null)}
+        onRequestSent={loadData}
+      />
+
+      <CreatorRideModal
+        token={token}
+        ride={selectedCreatedRide}
+        onClose={() => setSelectedCreatedRide(null)}
+        onUpdated={loadData}
       />
     </View>
   );
@@ -324,6 +382,12 @@ const styles = StyleSheet.create({
   statusBold: {
     fontWeight: "700",
     color: "#111827",
+  },
+  pendingText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#2563eb",
+    marginTop: 2,
   },
   cancelButton: {
     marginTop: 8,

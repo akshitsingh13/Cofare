@@ -82,6 +82,10 @@ ridesRouter.get("/", requireAuth, async (req: AuthRequest, res: Response) => {
             dateOfBirth: true,
           },
         },
+        joinRequests: {
+          where: { userId },
+          select: { status: true },
+        },
       },
     });
 
@@ -100,6 +104,7 @@ ridesRouter.get("/", requireAuth, async (req: AuthRequest, res: Response) => {
       seats: ride.seats,
       status: ride.status,
       creator: toPublicCreator(ride.creator),
+      myRequestStatus: ride.joinRequests[0]?.status ?? null,
     }));
 
     res.json({ rides: formatted });
@@ -121,10 +126,25 @@ ridesRouter.get(
         return;
       }
 
-      const [createdRides, requests] = await Promise.all([
+      const [rawCreatedRides, requests] = await Promise.all([
         prisma.ride.findMany({
           where: { creatorId: userId },
           orderBy: { departFrom: "asc" },
+          include: {
+            joinRequests: {
+              orderBy: { createdAt: "asc" },
+              include: {
+                user: {
+                  select: {
+                    id: true,
+                    name: true,
+                    gender: true,
+                    dateOfBirth: true,
+                  },
+                },
+              },
+            },
+          },
         }),
         prisma.joinRequest.findMany({
           where: { userId },
@@ -146,9 +166,41 @@ ridesRouter.get(
         }),
       ]);
 
+      const createdRides = rawCreatedRides.map((ride) => {
+        const formattedRequests = ride.joinRequests.map((jr) => ({
+          id: jr.id,
+          status: jr.status,
+          user: toPublicCreator(jr.user),
+        }));
+        const pendingCount = formattedRequests.filter(
+          (jr) => jr.status === "pending"
+        ).length;
+
+        return {
+          id: ride.id,
+          creatorId: ride.creatorId,
+          pickupName: ride.pickupName,
+          pickupLat: ride.pickupLat,
+          pickupLng: ride.pickupLng,
+          dropName: ride.dropName,
+          dropLat: ride.dropLat,
+          dropLng: ride.dropLng,
+          departFrom: ride.departFrom,
+          departTo: ride.departTo,
+          vehicle: ride.vehicle,
+          seats: ride.seats,
+          status: ride.status,
+          pendingCount,
+          requests: formattedRequests,
+        };
+      });
+
       const requestedRides = requests.map((reqItem) => ({
         id: reqItem.id,
-        status: reqItem.status,
+        status:
+          reqItem.ride.status === "cancelled"
+            ? "ride cancelled"
+            : reqItem.status,
         ride: {
           id: reqItem.ride.id,
           creatorId: reqItem.ride.creatorId,

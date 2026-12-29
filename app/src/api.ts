@@ -56,6 +56,18 @@ export type PublicCreator = {
 
 export type PublicRide = Ride & {
   creator: PublicCreator;
+  myRequestStatus?: string | null;
+};
+
+export type RideJoinRequest = {
+  id: string;
+  status: string;
+  user: PublicCreator;
+};
+
+export type CreatedRideWithRequests = Ride & {
+  pendingCount: number;
+  requests: RideJoinRequest[];
 };
 
 export type MyRequestedRide = {
@@ -182,11 +194,11 @@ export function fetchFindRides(
 }
 
 export function fetchMyRides(token: string): Promise<{
-  createdRides: Ride[];
+  createdRides: CreatedRideWithRequests[];
   requestedRides: MyRequestedRide[];
 }> {
   return getJson<{
-    createdRides: Ride[];
+    createdRides: CreatedRideWithRequests[];
     requestedRides: MyRequestedRide[];
   }>("/rides/mine", token);
 }
@@ -196,4 +208,48 @@ export function cancelRide(
   rideId: string
 ): Promise<{ ride: Ride }> {
   return postJson<{ ride: Ride }>(`/rides/${rideId}/cancel`, {}, token);
+}
+
+export function requestToJoinRide(
+  token: string,
+  rideId: string
+): Promise<{ joinRequest: { id: string; status: string } }> {
+  return postJson<{ joinRequest: { id: string; status: string } }>(
+    `/requests/rides/${rideId}`,
+    {},
+    token
+  );
+}
+
+export function acceptJoinRequest(
+  token: string,
+  requestId: string
+): Promise<{ joinRequest: { id: string; status: string } }> {
+  return postJson<{ joinRequest: { id: string; status: string } }>(
+    `/requests/${requestId}/accept`,
+    {},
+    token
+  );
+}
+
+export function rejectJoinRequest(
+  token: string,
+  requestId: string
+): Promise<{ joinRequest: { id: string; status: string } }> {
+  return postJson<{ joinRequest: { id: string; status: string } }>(
+    `/requests/${requestId}/reject`,
+    {},
+    token
+  );
+}
+
+export function withdrawJoinRequest(
+  token: string,
+  requestId: string
+): Promise<{ joinRequest: { id: string; status: string } }> {
+  return postJson<{ joinRequest: { id: string; status: string } }>(
+    `/requests/${requestId}/withdraw`,
+    {},
+    token
+  );
 }

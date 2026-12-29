@@ -1,11 +1,13 @@
-import { useRef } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import MapView, { Marker } from "react-native-maps";
-import { PublicRide } from "../api";
+import { PublicRide, requestToJoinRide } from "../api";
 
 type Props = {
+  token: string;
   ride: PublicRide | null;
   onClose: () => void;
+  onRequestSent: () => void;
 };
 
 function padTwo(n: number): string {
@@ -25,19 +27,45 @@ function formatDateTimeRange(fromIso: string, toIso: string): string {
     : `${dateStr} • ${fromTime} - ${toTime}`;
 }
 
-export function RideDetailModal({ ride, onClose }: Props) {
+export function RideDetailModal({
+  token,
+  ride,
+  onClose,
+  onRequestSent,
+}: Props) {
   const mapRef = useRef<MapView | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   if (!ride) return null;
 
   const pickup = { latitude: ride.pickupLat, longitude: ride.pickupLng };
   const drop = { latitude: ride.dropLat, longitude: ride.dropLng };
+  const existingStatus = ride.myRequestStatus;
+  const canRequest = !existingStatus || existingStatus === "withdrawn";
 
   function fitPins() {
     mapRef.current?.fitToCoordinates([pickup, drop], {
       edgePadding: { top: 60, right: 60, bottom: 60, left: 60 },
       animated: false,
     });
+  }
+
+  async function handleRequestToJoin() {
+    if (!ride) return;
+    setSubmitting(true);
+    try {
+      await requestToJoinRide(token, ride.id);
+      Alert.alert("Request sent", "Status is now pending under My rides.");
+      onRequestSent();
+      onClose();
+    } catch (err) {
+      Alert.alert(
+        "Could not request",
+        err instanceof Error ? err.message : "Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -58,10 +86,14 @@ export function RideDetailModal({ ride, onClose }: Props) {
           initialRegion={{
             latitude: (pickup.latitude + drop.latitude) / 2,
             longitude: (pickup.longitude + drop.longitude) / 2,
-            latitudeDelta:
-              Math.max(Math.abs(pickup.latitude - drop.latitude) * 2, 0.02),
-            longitudeDelta:
-              Math.max(Math.abs(pickup.longitude - drop.longitude) * 2, 0.02),
+            latitudeDelta: Math.max(
+              Math.abs(pickup.latitude - drop.latitude) * 2,
+              0.02
+            ),
+            longitudeDelta: Math.max(
+              Math.abs(pickup.longitude - drop.longitude) * 2,
+              0.02
+            ),
           }}
           onMapReady={fitPins}
         >
@@ -89,9 +121,28 @@ export function RideDetailModal({ ride, onClose }: Props) {
             </Text>
           </Text>
 
-          <Pressable style={styles.closeButton} onPress={onClose}>
-            <Text style={styles.closeText}>Close</Text>
-          </Pressable>
+          <View style={styles.buttonRow}>
+            <Pressable style={styles.closeButton} onPress={onClose}>
+              <Text style={styles.closeText}>Close</Text>
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.requestButton,
+                (!canRequest || submitting) && styles.buttonDisabled,
+              ]}
+              disabled={!canRequest || submitting}
+              onPress={handleRequestToJoin}
+            >
+              <Text style={styles.requestText}>
+                {submitting
+                  ? "Sending..."
+                  : canRequest
+                  ? "Request to join"
+                  : `Status: ${existingStatus}`}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     </Modal>
@@ -138,16 +189,37 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#111827",
   },
+  buttonRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 8,
+  },
   closeButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderRadius: 8,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  closeText: {
+    color: "#111827",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  requestButton: {
+    flex: 2,
     backgroundColor: "#111827",
     borderRadius: 8,
     paddingVertical: 14,
     alignItems: "center",
-    marginTop: 8,
   },
-  closeText: {
+  requestText: {
     color: "#ffffff",
     fontSize: 15,
     fontWeight: "600",
+  },
+  buttonDisabled: {
+    opacity: 0.5,
   },
 });
