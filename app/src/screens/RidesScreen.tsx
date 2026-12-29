@@ -18,11 +18,13 @@ import {
   PublicRide,
   withdrawJoinRequest,
 } from "../api";
+import { ChatModal } from "../components/ChatModal";
 import { CreatorRideModal } from "../components/CreatorRideModal";
 import { RideDetailModal } from "../components/RideDetailModal";
 
 type Props = {
   token: string;
+  currentUserId: string;
   refreshKey: number;
 };
 
@@ -45,7 +47,7 @@ function formatDateTimeRange(fromIso: string, toIso: string): string {
     : `${dateStr} • ${fromTime} - ${toTime}`;
 }
 
-export function RidesScreen({ token, refreshKey }: Props) {
+export function RidesScreen({ token, currentUserId, refreshKey }: Props) {
   const [section, setSection] = useState<Section>("find");
   const [findRides, setFindRides] = useState<PublicRide[]>([]);
   const [createdRides, setCreatedRides] = useState<CreatedRideWithRequests[]>(
@@ -55,6 +57,9 @@ export function RidesScreen({ token, refreshKey }: Props) {
   const [selectedRide, setSelectedRide] = useState<PublicRide | null>(null);
   const [selectedCreatedRide, setSelectedCreatedRide] =
     useState<CreatedRideWithRequests | null>(null);
+  const [chatJoinRequestId, setChatJoinRequestId] = useState<string | null>(
+    null
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -109,6 +114,14 @@ export function RidesScreen({ token, refreshKey }: Props) {
     } finally {
       setBusyId(null);
     }
+  }
+
+  function openChatAfterModalClose(joinRequestId: string) {
+    setSelectedRide(null);
+    setSelectedCreatedRide(null);
+    setTimeout(() => {
+      setChatJoinRequestId(joinRequestId);
+    }, 200);
   }
 
   return (
@@ -242,7 +255,11 @@ export function RidesScreen({ token, refreshKey }: Props) {
             <Text style={styles.emptySubText}>No requests yet.</Text>
           ) : (
             requestedRides.map((reqItem) => (
-              <View key={reqItem.id} style={styles.card}>
+              <Pressable
+                key={reqItem.id}
+                style={styles.card}
+                onPress={() => setChatJoinRequestId(reqItem.id)}
+              >
                 <Text style={styles.routeText}>
                   {reqItem.ride.pickupName} → {reqItem.ride.dropName}
                 </Text>
@@ -257,26 +274,35 @@ export function RidesScreen({ token, refreshKey }: Props) {
                   <Text style={styles.statusBold}>{reqItem.status}</Text>
                 </Text>
 
-                {(reqItem.status === "pending" ||
-                  reqItem.status === "accepted") && (
+                <View style={styles.reqActions}>
                   <Pressable
-                    style={[
-                      styles.cancelButton,
-                      busyId === reqItem.id && styles.buttonDisabled,
-                    ]}
-                    disabled={busyId === reqItem.id}
-                    onPress={() => handleWithdraw(reqItem.id)}
+                    style={styles.chatSmallButton}
+                    onPress={() => setChatJoinRequestId(reqItem.id)}
                   >
-                    <Text style={styles.cancelText}>
-                      {busyId === reqItem.id
-                        ? "Updating..."
-                        : reqItem.status === "pending"
-                        ? "Withdraw"
-                        : "Leave"}
-                    </Text>
+                    <Text style={styles.chatSmallText}>Open chat</Text>
                   </Pressable>
-                )}
-              </View>
+
+                  {(reqItem.status === "pending" ||
+                    reqItem.status === "accepted") && (
+                    <Pressable
+                      style={[
+                        styles.cancelButton,
+                        busyId === reqItem.id && styles.buttonDisabled,
+                      ]}
+                      disabled={busyId === reqItem.id}
+                      onPress={() => handleWithdraw(reqItem.id)}
+                    >
+                      <Text style={styles.cancelText}>
+                        {busyId === reqItem.id
+                          ? "Updating..."
+                          : reqItem.status === "pending"
+                          ? "Withdraw"
+                          : "Leave"}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              </Pressable>
             ))
           )}
         </ScrollView>
@@ -287,12 +313,22 @@ export function RidesScreen({ token, refreshKey }: Props) {
         ride={selectedRide}
         onClose={() => setSelectedRide(null)}
         onRequestSent={loadData}
+        onOpenChat={openChatAfterModalClose}
       />
 
       <CreatorRideModal
         token={token}
         ride={selectedCreatedRide}
         onClose={() => setSelectedCreatedRide(null)}
+        onUpdated={loadData}
+        onOpenChat={openChatAfterModalClose}
+      />
+
+      <ChatModal
+        token={token}
+        currentUserId={currentUserId}
+        joinRequestId={chatJoinRequestId}
+        onClose={() => setChatJoinRequestId(null)}
         onUpdated={loadData}
       />
     </View>
@@ -400,6 +436,24 @@ const styles = StyleSheet.create({
   },
   cancelText: {
     color: "#dc2626",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  reqActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 8,
+  },
+  chatSmallButton: {
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: "#111827",
+    borderRadius: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+  },
+  chatSmallText: {
+    color: "#111827",
     fontSize: 13,
     fontWeight: "600",
   },

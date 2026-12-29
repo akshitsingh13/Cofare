@@ -49,7 +49,7 @@ Phone app, React Native (Expo), written in TypeScript. Server: Node.js and Expre
 - [x] 3. Create tab: make a ride request
 - [x] 4. Rides tab: see other rides and my rides
 - [x] 5. Request or Ask, then accept or reject, and show status
-- [ ] 6. Chat
+- [x] 6. Chat
 - [ ] 7. Profile tab: view and edit my details
 
 ## Flows
@@ -189,3 +189,39 @@ Server rules
 - When seats run out, ride becomes "full"
 - If an accepted person leaves, ride becomes "open" again
 - If the creator cancels, requesters see "ride cancelled"
+
+### Part 6: Chat
+1. When person 1 adds a request and person 2 can view it I want that there should be two buttons when we click the request. The first one is already there that is to "Request to join", the other button should be "ask a question". 
+2. Tapping on "ask a question" opens a chat interface to communicate with the creator.
+3. Only the creator and the person who asked the question can view and send messages in the chat. 
+4. If the creator accepts the request, the chat should be locked for future messages. 
+5. While chatting with the person, the interface should look like whatsapps but instead on top profile and name should be there and a tick or cross (icon buttons) to either accept or reject and the chat should be norma simple clean interface. 
+
+### Part 7: Profile
+### Part 7: Profile tab
+
+Screen
+- Name, gender, age
+- My phone number (visible only to me)
+- "Edit profile" button
+- "Change password" button
+- "Log out" button
+
+Edit profile
+- Can change: name, gender
+- Cannot change: date of birth, phone number
+
+Change password
+1. Enter current password, then new password twice
+2. Server checks the current one is correct
+3. New password is at least 8 characters
+4. Save it hashed
+
+Log out
+- Remove the saved login token from the phone
+- Go back to the Sign Up screen
+
+Server rules
+- A user can view and edit only their own profile
+- Take the user's id from the login token, never from the app
+- Never return passwordHash

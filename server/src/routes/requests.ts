@@ -63,7 +63,7 @@ requestsRouter.post(
           return;
         }
 
-        // If previously withdrawn, reopen as pending
+        // If previously withdrawn or chatting, move to pending
         const reopened = await prisma.joinRequest.update({
           where: { id: existing.id },
           data: { status: "pending" },
@@ -83,6 +83,82 @@ requestsRouter.post(
       res.status(201).json({ joinRequest });
     } catch (error) {
       console.error("create join request error:", error);
+      res
+        .status(500)
+        .json({ error: "Something went wrong. Please try again." });
+    }
+  }
+);
+
+// Requester: ask a question (creates or opens a chatting JoinRequest)
+requestsRouter.post(
+  "/rides/:rideId/ask",
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const userId = req.userId;
+      if (!userId) {
+        res.status(401).json({ error: "Please log in first." });
+        return;
+      }
+
+      const rideId = String(req.params.rideId);
+      const ride = await prisma.ride.findUnique({ where: { id: rideId } });
+
+      if (!ride) {
+        res.status(404).json({ error: "Ride not found." });
+        return;
+      }
+      if (ride.creatorId === userId) {
+        res
+          .status(400)
+          .json({ error: "You cannot ask a question on your own ride." });
+        return;
+      }
+      if (ride.status !== "open") {
+        res.status(400).json({ error: "This ride is not open." });
+        return;
+      }
+      if (ride.departTo <= new Date()) {
+        res.status(400).json({ error: "This ride is already over." });
+        return;
+      }
+
+      const existing = await prisma.joinRequest.findUnique({
+        where: { rideId_userId: { rideId, userId } },
+      });
+
+      if (existing) {
+        if (existing.status === "rejected") {
+          res.status(403).json({
+            error: "Your request for this ride was rejected.",
+          });
+          return;
+        }
+        if (existing.status === "withdrawn") {
+          const reopened = await prisma.joinRequest.update({
+            where: { id: existing.id },
+            data: { status: "chatting" },
+          });
+          res.json({ joinRequest: reopened });
+          return;
+        }
+        // chatting, pending, or accepted -> return existing thread
+        res.json({ joinRequest: existing });
+        return;
+      }
+
+      const joinRequest = await prisma.joinRequest.create({
+        data: {
+          rideId,
+          userId,
+          status: "chatting",
+        },
+      });
+
+      res.status(201).json({ joinRequest });
+    } catch (error) {
+      console.error("ask question error:", error);
       res
         .status(500)
         .json({ error: "Something went wrong. Please try again." });
@@ -119,8 +195,14 @@ requestsRouter.post(
             "Only the ride creator can accept requests."
           );
         }
-        if (joinRequest.status !== "pending") {
-          throw new HttpError(400, "Only pending requests can be accepted.");
+        if (
+          joinRequest.status !== "pending" &&
+          joinRequest.status !== "chatting"
+        ) {
+          throw new HttpError(
+            400,
+            "Only pending or chatting requests can be accepted."
+          );
         }
         if (joinRequest.ride.status !== "open" || joinRequest.ride.seats <= 0) {
           throw new HttpError(400, "No seats left on this ride.");
@@ -188,10 +270,13 @@ requestsRouter.post(
           .json({ error: "Only the ride creator can reject requests." });
         return;
       }
-      if (joinRequest.status !== "pending") {
-        res
-          .status(400)
-          .json({ error: "Only pending requests can be rejected." });
+      if (
+        joinRequest.status !== "pending" &&
+        joinRequest.status !== "chatting"
+      ) {
+        res.status(400).json({
+          error: "Only pending or chatting requests can be rejected.",
+        });
         return;
       }
 

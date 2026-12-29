@@ -19,9 +19,16 @@ type Props = {
   ride: CreatedRideWithRequests | null;
   onClose: () => void;
   onUpdated: () => void;
+  onOpenChat: (joinRequestId: string) => void;
 };
 
-export function CreatorRideModal({ token, ride, onClose, onUpdated }: Props) {
+export function CreatorRideModal({
+  token,
+  ride,
+  onClose,
+  onUpdated,
+  onOpenChat,
+}: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   if (!ride) return null;
@@ -84,31 +91,44 @@ export function CreatorRideModal({ token, ride, onClose, onUpdated }: Props) {
                   Status: <Text style={styles.bold}>{reqItem.status}</Text>
                 </Text>
 
-                {reqItem.status === "pending" && (
-                  <View style={styles.actionRow}>
-                    <Pressable
-                      style={[
-                        styles.acceptButton,
-                        busyId === reqItem.id && styles.buttonDisabled,
-                      ]}
-                      disabled={busyId === reqItem.id}
-                      onPress={() => handleAccept(reqItem.id)}
-                    >
-                      <Text style={styles.acceptText}>Accept</Text>
-                    </Pressable>
+                <View style={styles.actionRow}>
+                  <Pressable
+                    style={styles.chatButton}
+                    onPress={() => {
+                      onClose();
+                      onOpenChat(reqItem.id);
+                    }}
+                  >
+                    <Text style={styles.chatText}>Chat</Text>
+                  </Pressable>
 
-                    <Pressable
-                      style={[
-                        styles.rejectButton,
-                        busyId === reqItem.id && styles.buttonDisabled,
-                      ]}
-                      disabled={busyId === reqItem.id}
-                      onPress={() => handleReject(reqItem.id)}
-                    >
-                      <Text style={styles.rejectText}>Reject</Text>
-                    </Pressable>
-                  </View>
-                )}
+                  {(reqItem.status === "pending" ||
+                    reqItem.status === "chatting") && (
+                    <>
+                      <Pressable
+                        style={[
+                          styles.acceptButton,
+                          busyId === reqItem.id && styles.buttonDisabled,
+                        ]}
+                        disabled={busyId === reqItem.id}
+                        onPress={() => handleAccept(reqItem.id)}
+                      >
+                        <Text style={styles.acceptText}>Accept</Text>
+                      </Pressable>
+
+                      <Pressable
+                        style={[
+                          styles.rejectButton,
+                          busyId === reqItem.id && styles.buttonDisabled,
+                        ]}
+                        disabled={busyId === reqItem.id}
+                        onPress={() => handleReject(reqItem.id)}
+                      >
+                        <Text style={styles.rejectText}>Reject</Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
               </View>
             ))
           )}
@@ -183,8 +203,21 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: "row",
-    gap: 10,
+    gap: 8,
     marginTop: 6,
+  },
+  chatButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#111827",
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  chatText: {
+    color: "#111827",
+    fontSize: 14,
+    fontWeight: "600",
   },
   acceptButton: {
     flex: 1,

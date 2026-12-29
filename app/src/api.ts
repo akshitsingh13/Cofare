@@ -56,7 +56,27 @@ export type PublicCreator = {
 
 export type PublicRide = Ride & {
   creator: PublicCreator;
+  myRequestId?: string | null;
   myRequestStatus?: string | null;
+};
+
+export type ChatMessage = {
+  id: string;
+  senderId: string;
+  text: string;
+  createdAt: string;
+};
+
+export type ChatThreadResponse = {
+  joinRequestId: string;
+  status: string;
+  isCreator: boolean;
+  canSend: boolean;
+  otherUser: {
+    id: string;
+    name: string;
+  };
+  messages: ChatMessage[];
 };
 
 export type RideJoinRequest = {
@@ -85,7 +105,16 @@ export class ApiFieldError extends Error {
   }
 }
 
-async function postJson<T>(
+export type MyProfile = {
+  id: string;
+  name: string;
+  gender: string;
+  age: number;
+  phoneNumber: string;
+};
+
+async function sendJson<T>(
+  method: "POST" | "PATCH",
   path: string,
   body: object,
   token?: string
@@ -98,7 +127,7 @@ async function postJson<T>(
   }
 
   const response = await fetch(`${SERVER_URL}${path}`, {
-    method: "POST",
+    method,
     headers,
     body: JSON.stringify(body),
   });
@@ -111,6 +140,14 @@ async function postJson<T>(
     );
   }
   return data;
+}
+
+function postJson<T>(path: string, body: object, token?: string): Promise<T> {
+  return sendJson<T>("POST", path, body, token);
+}
+
+function patchJson<T>(path: string, body: object, token: string): Promise<T> {
+  return sendJson<T>("PATCH", path, body, token);
 }
 
 async function getJson<T>(path: string, token: string): Promise<T> {
@@ -250,6 +287,60 @@ export function withdrawJoinRequest(
   return postJson<{ joinRequest: { id: string; status: string } }>(
     `/requests/${requestId}/withdraw`,
     {},
+    token
+  );
+}
+
+export function askQuestionOnRide(
+  token: string,
+  rideId: string
+): Promise<{ joinRequest: { id: string; status: string } }> {
+  return postJson<{ joinRequest: { id: string; status: string } }>(
+    `/requests/rides/${rideId}/ask`,
+    {},
+    token
+  );
+}
+
+export function fetchChatMessages(
+  token: string,
+  joinRequestId: string
+): Promise<ChatThreadResponse> {
+  return getJson<ChatThreadResponse>(`/chat/${joinRequestId}`, token);
+}
+
+export function sendChatMessage(
+  token: string,
+  joinRequestId: string,
+  text: string
+): Promise<{ message: ChatMessage }> {
+  return postJson<{ message: ChatMessage }>(
+    `/chat/${joinRequestId}`,
+    { text },
+    token
+  );
+}
+
+export function fetchMyProfile(
+  token: string
+): Promise<{ profile: MyProfile }> {
+  return getJson<{ profile: MyProfile }>("/profile", token);
+}
+
+export function updateMyProfile(
+  token: string,
+  payload: { name: string; gender: string }
+): Promise<{ profile: MyProfile }> {
+  return patchJson<{ profile: MyProfile }>("/profile", payload, token);
+}
+
+export function changeMyPassword(
+  token: string,
+  payload: { currentPassword: string; newPassword: string }
+): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>(
+    "/profile/change-password",
+    payload,
     token
   );
 }

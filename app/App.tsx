@@ -65,8 +65,16 @@ export default function App() {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     await SecureStore.deleteItemAsync(USER_KEY);
     setActiveTab("create");
+    setMode("signup");
     setToken(null);
     setUser(null);
+  }
+
+  async function handleProfileUpdated(name: string, gender: string) {
+    if (!user) return;
+    const updatedUser: AuthUser = { ...user, name, gender };
+    setUser(updatedUser);
+    await SecureStore.setItemAsync(USER_KEY, JSON.stringify(updatedUser));
   }
 
   if (loading) {
@@ -92,10 +100,18 @@ export default function App() {
             />
           )}
           {activeTab === "rides" && (
-            <RidesScreen token={token} refreshKey={ridesRefreshKey} />
+            <RidesScreen
+              token={token}
+              currentUserId={user.id}
+              refreshKey={ridesRefreshKey}
+            />
           )}
           {activeTab === "profile" && (
-            <ProfileScreen onLogout={handleLogout} />
+            <ProfileScreen
+              token={token}
+              onProfileUpdated={handleProfileUpdated}
+              onLogout={handleLogout}
+            />
           )}
         </Animated.View>
         <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />

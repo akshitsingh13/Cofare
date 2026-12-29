@@ -84,7 +84,7 @@ ridesRouter.get("/", requireAuth, async (req: AuthRequest, res: Response) => {
         },
         joinRequests: {
           where: { userId },
-          select: { status: true },
+          select: { id: true, status: true },
         },
       },
     });
@@ -104,6 +104,7 @@ ridesRouter.get("/", requireAuth, async (req: AuthRequest, res: Response) => {
       seats: ride.seats,
       status: ride.status,
       creator: toPublicCreator(ride.creator),
+      myRequestId: ride.joinRequests[0]?.id ?? null,
       myRequestStatus: ride.joinRequests[0]?.status ?? null,
     }));
 

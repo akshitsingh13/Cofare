@@ -1,13 +1,18 @@
 import { useRef, useState } from "react";
 import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import MapView, { Marker } from "react-native-maps";
-import { PublicRide, requestToJoinRide } from "../api";
+import {
+  askQuestionOnRide,
+  PublicRide,
+  requestToJoinRide,
+} from "../api";
 
 type Props = {
   token: string;
   ride: PublicRide | null;
   onClose: () => void;
   onRequestSent: () => void;
+  onOpenChat: (joinRequestId: string) => void;
 };
 
 function padTwo(n: number): string {
@@ -32,6 +37,7 @@ export function RideDetailModal({
   ride,
   onClose,
   onRequestSent,
+  onOpenChat,
 }: Props) {
   const mapRef = useRef<MapView | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -41,7 +47,11 @@ export function RideDetailModal({
   const pickup = { latitude: ride.pickupLat, longitude: ride.pickupLng };
   const drop = { latitude: ride.dropLat, longitude: ride.dropLng };
   const existingStatus = ride.myRequestStatus;
-  const canRequest = !existingStatus || existingStatus === "withdrawn";
+  const canRequest =
+    !existingStatus ||
+    existingStatus === "withdrawn" ||
+    existingStatus === "chatting";
+  const canAsk = existingStatus !== "rejected";
 
   function fitPins() {
     mapRef.current?.fitToCoordinates([pickup, drop], {
@@ -61,6 +71,24 @@ export function RideDetailModal({
     } catch (err) {
       Alert.alert(
         "Could not request",
+        err instanceof Error ? err.message : "Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleAskQuestion() {
+    if (!ride) return;
+    setSubmitting(true);
+    try {
+      const res = await askQuestionOnRide(token, ride.id);
+      onRequestSent();
+      onClose();
+      onOpenChat(res.joinRequest.id);
+    } catch (err) {
+      Alert.alert(
+        "Could not open chat",
         err instanceof Error ? err.message : "Please try again."
       );
     } finally {
@@ -122,8 +150,19 @@ export function RideDetailModal({
           </Text>
 
           <View style={styles.buttonRow}>
-            <Pressable style={styles.closeButton} onPress={onClose}>
-              <Text style={styles.closeText}>Close</Text>
+            <Pressable
+              style={[
+                styles.askButton,
+                (!canAsk || submitting) && styles.buttonDisabled,
+              ]}
+              disabled={!canAsk || submitting}
+              onPress={handleAskQuestion}
+            >
+              <Text style={styles.askText}>
+                {existingStatus === "chatting" || existingStatus === "pending"
+                  ? "Open chat"
+                  : "Ask a question"}
+              </Text>
             </Pressable>
 
             <Pressable
@@ -143,6 +182,10 @@ export function RideDetailModal({
               </Text>
             </Pressable>
           </View>
+
+          <Pressable style={styles.closeButton} onPress={onClose}>
+            <Text style={styles.closeText}>Close</Text>
+          </Pressable>
         </View>
       </View>
     </Modal>
@@ -195,20 +238,33 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   closeButton: {
-    flex: 1,
     borderWidth: 1,
     borderColor: "#d1d5db",
     borderRadius: 8,
-    paddingVertical: 14,
+    paddingVertical: 12,
     alignItems: "center",
+    marginTop: 4,
   },
   closeText: {
     color: "#111827",
     fontSize: 15,
     fontWeight: "600",
   },
+  askButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#111827",
+    borderRadius: 8,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  askText: {
+    color: "#111827",
+    fontSize: 15,
+    fontWeight: "600",
+  },
   requestButton: {
-    flex: 2,
+    flex: 1,
     backgroundColor: "#111827",
     borderRadius: 8,
     paddingVertical: 14,
