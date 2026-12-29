@@ -7,6 +7,7 @@ import { ridesRouter } from "./routes/rides";
 import { requestsRouter } from "./routes/requests";
 import { chatRouter } from "./routes/chat";
 import { profileRouter } from "./routes/profile";
+import { safetyRouter } from "./routes/safety";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -34,6 +35,7 @@ app.use("/rides", ridesRouter);
 app.use("/requests", requestsRouter);
 app.use("/chat", chatRouter);
 app.use("/profile", profileRouter);
+app.use("/safety", safetyRouter);
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on http://0.0.0.0:${PORT}`);

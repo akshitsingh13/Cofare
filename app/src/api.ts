@@ -17,6 +17,13 @@ type ErrorBody = {
   field?: string;
 };
 
+export type FareSplit = {
+  totalFare: number;
+  totalPeople: number;
+  creatorSharePaise: number;
+  riderSharePaise: number;
+};
+
 export type Ride = {
   id: string;
   creatorId: string;
@@ -30,7 +37,10 @@ export type Ride = {
   departTo: string;
   vehicle: string;
   seats: number;
+  totalFare?: number | null;
+  fareSplit?: FareSplit | null;
   status: string;
+  hasExactLocation?: boolean;
 };
 
 export type CreateRidePayload = {
@@ -44,7 +54,12 @@ export type CreateRidePayload = {
   departTo: string;
   vehicle: "Auto" | "Cab";
   seats: number;
+  totalFare?: number | null;
 };
+
+export function formatPaise(paise: number): string {
+  return `₹${(paise / 100).toFixed(2)}`;
+}
 
 export type PublicCreator = {
   id: string;
@@ -60,6 +75,12 @@ export type PublicRide = Ride & {
   myRequestStatus?: string | null;
 };
 
+export type QuickMessage = {
+  id: string;
+  role: "requester" | "creator";
+  text: string;
+};
+
 export type ChatMessage = {
   id: string;
   senderId: string;
@@ -72,6 +93,10 @@ export type ChatThreadResponse = {
   status: string;
   isCreator: boolean;
   canSend: boolean;
+  isFreeChatUnlocked: boolean;
+  myConsent: boolean;
+  otherConsent: boolean;
+  quickMessages: QuickMessage[];
   otherUser: {
     id: string;
     name: string;
@@ -224,10 +249,29 @@ export function createRide(
   return postJson<{ ride: Ride }>("/rides", payload, token);
 }
 
+export type RadiusSearchParams = {
+  pickupLat: number;
+  pickupLng: number;
+  dropLat?: number;
+  dropLng?: number;
+  radiusKm: number;
+};
+
 export function fetchFindRides(
-  token: string
+  token: string,
+  search?: RadiusSearchParams | null
 ): Promise<{ rides: PublicRide[] }> {
-  return getJson<{ rides: PublicRide[] }>("/rides", token);
+  if (!search) {
+    return getJson<{ rides: PublicRide[] }>("/rides", token);
+  }
+  let qs =
+    `pickupLat=${search.pickupLat}` +
+    `&pickupLng=${search.pickupLng}` +
+    `&radiusKm=${search.radiusKm}`;
+  if (search.dropLat !== undefined && search.dropLng !== undefined) {
+    qs += `&dropLat=${search.dropLat}&dropLng=${search.dropLng}`;
+  }
+  return getJson<{ rides: PublicRide[] }>(`/rides?${qs}`, token);
 }
 
 export function fetchMyRides(token: string): Promise<{
@@ -312,11 +356,22 @@ export function fetchChatMessages(
 export function sendChatMessage(
   token: string,
   joinRequestId: string,
-  text: string
-): Promise<{ message: ChatMessage }> {
-  return postJson<{ message: ChatMessage }>(
+  payload: { text: string } | { quickMessageId: string }
+): Promise<{ message: ChatMessage; warning?: string | null }> {
+  return postJson<{ message: ChatMessage; warning?: string | null }>(
     `/chat/${joinRequestId}`,
-    { text },
+    payload,
+    token
+  );
+}
+
+export function giveFreeChatConsent(
+  token: string,
+  joinRequestId: string
+): Promise<{ isFreeChatUnlocked: boolean; myConsent: boolean }> {
+  return postJson<{ isFreeChatUnlocked: boolean; myConsent: boolean }>(
+    `/chat/${joinRequestId}/consent`,
+    {},
     token
   );
 }
@@ -341,6 +396,37 @@ export function changeMyPassword(
   return postJson<{ ok: boolean }>(
     "/profile/change-password",
     payload,
+    token
+  );
+}
+
+export function blockUser(
+  token: string,
+  targetUserId: string
+): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/safety/block", { targetUserId }, token);
+}
+
+export function reportUser(
+  token: string,
+  targetUserId: string,
+  reason: string
+): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>(
+    "/safety/report",
+    { targetUserId, reason },
+    token
+  );
+}
+
+export function updateRideFare(
+  token: string,
+  rideId: string,
+  totalFare: number | null
+): Promise<{ ride: Ride }> {
+  return patchJson<{ ride: Ride }>(
+    `/rides/${rideId}/fare`,
+    { totalFare },
     token
   );
 }

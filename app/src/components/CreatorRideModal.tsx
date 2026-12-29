@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Modal,
@@ -6,13 +6,19 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import {
   acceptJoinRequest,
+  blockUser,
   CreatedRideWithRequests,
+  formatPaise,
   rejectJoinRequest,
+  updateRideFare,
 } from "../api";
+import { openRouteInGoogleMaps } from "../location";
+import { ReportModal } from "./ReportModal";
 
 type Props = {
   token: string;
@@ -30,8 +36,48 @@ export function CreatorRideModal({
   onOpenChat,
 }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [fareInput, setFareInput] = useState("");
+  const [savingFare, setSavingFare] = useState(false);
+  const [reportTarget, setReportTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!ride) return;
+    setFareInput(
+      ride.totalFare != null ? String(ride.totalFare / 100) : ""
+    );
+  }, [ride]);
 
   if (!ride) return null;
+
+  async function handleSaveFare(clear: boolean) {
+    if (!ride) return;
+    let totalFarePaise: number | null = null;
+    if (!clear) {
+      const parsed = Number(fareInput.trim());
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        Alert.alert("Invalid fare", "Enter a valid fare amount in ₹.");
+        return;
+      }
+      totalFarePaise = Math.round(parsed * 100);
+    }
+
+    setSavingFare(true);
+    try {
+      await updateRideFare(token, ride.id, totalFarePaise);
+      onUpdated();
+      onClose();
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        err instanceof Error ? err.message : "Could not update fare."
+      );
+    } finally {
+      setSavingFare(false);
+    }
+  }
 
   async function handleAccept(requestId: string) {
     setBusyId(requestId);
@@ -65,6 +111,32 @@ export function CreatorRideModal({
     }
   }
 
+  function handleBlock(target: { id: string; name: string }) {
+    Alert.alert(
+      `Block ${target.name}?`,
+      "You will no longer see each other's rides, send requests, or chat.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Block",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await blockUser(token, target.id);
+              onUpdated();
+              onClose();
+            } catch (err) {
+              Alert.alert(
+                "Error",
+                err instanceof Error ? err.message : "Could not block user."
+              );
+            }
+          },
+        },
+      ]
+    );
+  }
+
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <View style={styles.container}>
@@ -75,9 +147,72 @@ export function CreatorRideModal({
           <Text style={styles.subtitle}>
             Status: {ride.status} • {ride.seats} seat(s) left
           </Text>
+          <Pressable
+            style={styles.mapsButton}
+            onPress={() =>
+              openRouteInGoogleMaps(
+                ride.pickupLat,
+                ride.pickupLng,
+                ride.dropLat,
+                ride.dropLng
+              )
+            }
+          >
+            <Text style={styles.mapsText}>Open in Google Maps</Text>
+          </Pressable>
         </View>
 
         <ScrollView contentContainerStyle={styles.list}>
+          <View style={styles.fareBox}>
+            <Text style={styles.sectionTitle}>Fare Splitting</Text>
+            {ride.fareSplit ? (
+              <Text style={styles.statusText}>
+                Total: <Text style={styles.bold}>{formatPaise(ride.fareSplit.totalFare)}</Text>{" "}
+                ({ride.fareSplit.totalPeople} people) • Your share:{" "}
+                <Text style={styles.bold}>
+                  {formatPaise(ride.fareSplit.creatorSharePaise)}
+                </Text>{" "}
+                • Rider share:{" "}
+                <Text style={styles.bold}>
+                  {formatPaise(ride.fareSplit.riderSharePaise)}
+                </Text>
+              </Text>
+            ) : (
+              <Text style={styles.statusText}>Fare: Not specified</Text>
+            )}
+
+            <View style={styles.fareRow}>
+              <TextInput
+                style={styles.fareInput}
+                placeholder="Total fare in ₹"
+                value={fareInput}
+                onChangeText={setFareInput}
+                keyboardType="decimal-pad"
+              />
+              <Pressable
+                style={[styles.fareSaveBtn, savingFare && styles.buttonDisabled]}
+                disabled={savingFare}
+                onPress={() => handleSaveFare(false)}
+              >
+                <Text style={styles.fareSaveText}>
+                  {savingFare ? "..." : "Save"}
+                </Text>
+              </Pressable>
+              {ride.totalFare != null && (
+                <Pressable
+                  style={[
+                    styles.fareClearBtn,
+                    savingFare && styles.buttonDisabled,
+                  ]}
+                  disabled={savingFare}
+                  onPress={() => handleSaveFare(true)}
+                >
+                  <Text style={styles.fareClearText}>Clear</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+
           <Text style={styles.sectionTitle}>Requests</Text>
           {ride.requests.length === 0 ? (
             <Text style={styles.emptyText}>No requests for this ride yet.</Text>
@@ -129,6 +264,29 @@ export function CreatorRideModal({
                     </>
                   )}
                 </View>
+
+                <View style={styles.safetyRow}>
+                  <Pressable
+                    onPress={() =>
+                      setReportTarget({
+                        id: reqItem.user.id,
+                        name: reqItem.user.name,
+                      })
+                    }
+                  >
+                    <Text style={styles.safetyLink}>Report</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      handleBlock({
+                        id: reqItem.user.id,
+                        name: reqItem.user.name,
+                      })
+                    }
+                  >
+                    <Text style={styles.safetyDangerLink}>Block</Text>
+                  </Pressable>
+                </View>
               </View>
             ))
           )}
@@ -139,6 +297,12 @@ export function CreatorRideModal({
             <Text style={styles.closeText}>Close</Text>
           </Pressable>
         </View>
+
+        <ReportModal
+          token={token}
+          targetUser={reportTarget}
+          onClose={() => setReportTarget(null)}
+        />
       </View>
     </Modal>
   );
@@ -263,6 +427,81 @@ const styles = StyleSheet.create({
   closeText: {
     color: "#111827",
     fontSize: 15,
+    fontWeight: "600",
+  },
+  safetyRow: {
+    flexDirection: "row",
+    gap: 16,
+    marginTop: 6,
+  },
+  safetyLink: {
+    color: "#4b5563",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  safetyDangerLink: {
+    color: "#dc2626",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  mapsButton: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: "#2563eb",
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  mapsText: {
+    color: "#2563eb",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  fareBox: {
+    borderWidth: 1,
+    borderColor: "#e5e7eb",
+    borderRadius: 12,
+    padding: 14,
+    backgroundColor: "#f9fafb",
+    gap: 8,
+    marginBottom: 8,
+  },
+  fareRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 4,
+  },
+  fareInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 14,
+    backgroundColor: "#ffffff",
+  },
+  fareSaveBtn: {
+    backgroundColor: "#111827",
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+  },
+  fareSaveText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  fareClearBtn: {
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+  },
+  fareClearText: {
+    color: "#111827",
+    fontSize: 13,
     fontWeight: "600",
   },
 });

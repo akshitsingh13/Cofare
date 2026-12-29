@@ -1,11 +1,70 @@
 import { Response, Router } from "express";
 import { prisma } from "../prisma";
 import { AuthRequest, requireAuth } from "../middleware/auth";
+import { getBlockedUserIds } from "../safety";
 
 export const ridesRouter = Router();
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+const EXACT_LOCATION_FOR_ACCEPTED_ONLY = true;
+
+function roundApprox(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function formatRideCoords(
+  ride: {
+    pickupLat: number;
+    pickupLng: number;
+    dropLat: number;
+    dropLng: number;
+  },
+  isExact: boolean
+) {
+  const showExact = !EXACT_LOCATION_FOR_ACCEPTED_ONLY || isExact;
+  return {
+    pickupLat: showExact ? ride.pickupLat : roundApprox(ride.pickupLat),
+    pickupLng: showExact ? ride.pickupLng : roundApprox(ride.pickupLng),
+    dropLat: showExact ? ride.dropLat : roundApprox(ride.dropLat),
+    dropLng: showExact ? ride.dropLng : roundApprox(ride.dropLng),
+    hasExactLocation: showExact,
+  };
+}
+
+function calculateFareSplit(totalFare: number | null, acceptedCount: number) {
+  if (totalFare === null) return null;
+  const totalPeople = 1 + acceptedCount;
+  const riderSharePaise = Math.floor(totalFare / totalPeople);
+  const leftover = totalFare % totalPeople;
+  const creatorSharePaise = riderSharePaise + leftover;
+  return {
+    totalFare,
+    totalPeople,
+    creatorSharePaise,
+    riderSharePaise,
+  };
+}
+
+function parseOptionalTotalFare(
+  raw: unknown
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: null };
+  }
+  if (
+    typeof raw !== "number" ||
+    !Number.isInteger(raw) ||
+    raw <= 0 ||
+    raw > 10000000
+  ) {
+    return {
+      ok: false,
+      error: "Fare must be a positive whole number in paise.",
+    };
+  }
+  return { ok: true, value: raw };
+}
 
 function isValidCoordinate(lat: unknown, lng: unknown): boolean {
   return (
@@ -27,6 +86,26 @@ function isSamePlace(
   lng2: number
 ): boolean {
   return Math.abs(lat1 - lat2) < 0.001 && Math.abs(lng1 - lng2) < 0.001;
+}
+
+function getDistanceKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return earthRadiusKm * c;
 }
 
 function calculateAge(dob: Date): number {
@@ -66,9 +145,52 @@ ridesRouter.get("/", requireAuth, async (req: AuthRequest, res: Response) => {
       return;
     }
 
+    const hasAnySearchParam =
+      req.query.pickupLat !== undefined ||
+      req.query.pickupLng !== undefined ||
+      req.query.dropLat !== undefined ||
+      req.query.dropLng !== undefined ||
+      req.query.radiusKm !== undefined;
+
+    let searchFilter: {
+      pickupLat: number;
+      pickupLng: number;
+      dropLat?: number;
+      dropLng?: number;
+      radiusKm: number;
+    } | null = null;
+
+    if (hasAnySearchParam) {
+      const pickupLat = Number(req.query.pickupLat);
+      const pickupLng = Number(req.query.pickupLng);
+      const radiusKm = Number(req.query.radiusKm);
+      const hasDrop =
+        req.query.dropLat !== undefined || req.query.dropLng !== undefined;
+      const dropLat = hasDrop ? Number(req.query.dropLat) : undefined;
+      const dropLng = hasDrop ? Number(req.query.dropLng) : undefined;
+
+      if (
+        !isValidCoordinate(pickupLat, pickupLng) ||
+        !Number.isFinite(radiusKm) ||
+        radiusKm < 0.5 ||
+        radiusKm > 50 ||
+        (hasDrop && !isValidCoordinate(dropLat, dropLng))
+      ) {
+        res.status(400).json({
+          error:
+            "Provide valid coordinates and radius (0.5 to 50 km) to search.",
+        });
+        return;
+      }
+
+      searchFilter = { pickupLat, pickupLng, dropLat, dropLng, radiusKm };
+    }
+
+    const blockedIds = await getBlockedUserIds(userId);
+
     const rides = await prisma.ride.findMany({
       where: {
-        creatorId: { not: userId },
+        creatorId: { notIn: [userId, ...blockedIds] },
         status: "open",
         departTo: { gt: new Date() },
       },
@@ -83,30 +205,65 @@ ridesRouter.get("/", requireAuth, async (req: AuthRequest, res: Response) => {
           },
         },
         joinRequests: {
-          where: { userId },
-          select: { id: true, status: true },
+          where: {
+            OR: [{ userId }, { status: "accepted" }],
+          },
+          select: { id: true, userId: true, status: true },
         },
       },
     });
 
-    const formatted = rides.map((ride) => ({
-      id: ride.id,
-      creatorId: ride.creatorId,
-      pickupName: ride.pickupName,
-      pickupLat: ride.pickupLat,
-      pickupLng: ride.pickupLng,
-      dropName: ride.dropName,
-      dropLat: ride.dropLat,
-      dropLng: ride.dropLng,
-      departFrom: ride.departFrom,
-      departTo: ride.departTo,
-      vehicle: ride.vehicle,
-      seats: ride.seats,
-      status: ride.status,
-      creator: toPublicCreator(ride.creator),
-      myRequestId: ride.joinRequests[0]?.id ?? null,
-      myRequestStatus: ride.joinRequests[0]?.status ?? null,
-    }));
+    const filteredRides = searchFilter
+      ? rides.filter((ride) => {
+          const pickupDist = getDistanceKm(
+            searchFilter.pickupLat,
+            searchFilter.pickupLng,
+            ride.pickupLat,
+            ride.pickupLng
+          );
+          if (pickupDist > searchFilter.radiusKm) return false;
+
+          if (
+            searchFilter.dropLat !== undefined &&
+            searchFilter.dropLng !== undefined
+          ) {
+            const dropDist = getDistanceKm(
+              searchFilter.dropLat,
+              searchFilter.dropLng,
+              ride.dropLat,
+              ride.dropLng
+            );
+            return dropDist <= searchFilter.radiusKm;
+          }
+
+          return true;
+        })
+      : rides;
+
+    const formatted = filteredRides.map((ride) => {
+      const myReq = ride.joinRequests.find((jr) => jr.userId === userId);
+      const myStatus = myReq?.status ?? null;
+      const acceptedCount = ride.joinRequests.filter(
+        (jr) => jr.status === "accepted"
+      ).length;
+      return {
+        id: ride.id,
+        creatorId: ride.creatorId,
+        pickupName: ride.pickupName,
+        dropName: ride.dropName,
+        ...formatRideCoords(ride, myStatus === "accepted"),
+        departFrom: ride.departFrom,
+        departTo: ride.departTo,
+        vehicle: ride.vehicle,
+        seats: ride.seats,
+        totalFare: ride.totalFare,
+        fareSplit: calculateFareSplit(ride.totalFare, acceptedCount),
+        status: ride.status,
+        creator: toPublicCreator(ride.creator),
+        myRequestId: myReq?.id ?? null,
+        myRequestStatus: myStatus,
+      };
+    });
 
     res.json({ rides: formatted });
   } catch (error) {
@@ -126,6 +283,50 @@ ridesRouter.get(
         res.status(401).json({ error: "Please log in first." });
         return;
       }
+
+      const hasAnySearchParam =
+      req.query.pickupLat !== undefined ||
+      req.query.pickupLng !== undefined ||
+      req.query.dropLat !== undefined ||
+      req.query.dropLng !== undefined ||
+      req.query.radiusKm !== undefined;
+
+    let searchFilter: {
+      pickupLat: number;
+      pickupLng: number;
+      dropLat?: number;
+      dropLng?: number;
+      radiusKm: number;
+    } | null = null;
+
+    if (hasAnySearchParam) {
+      const pickupLat = Number(req.query.pickupLat);
+      const pickupLng = Number(req.query.pickupLng);
+      const radiusKm = Number(req.query.radiusKm);
+      const hasDrop =
+        req.query.dropLat !== undefined || req.query.dropLng !== undefined;
+      const dropLat = hasDrop ? Number(req.query.dropLat) : undefined;
+      const dropLng = hasDrop ? Number(req.query.dropLng) : undefined;
+
+      if (
+        !isValidCoordinate(pickupLat, pickupLng) ||
+        !Number.isFinite(radiusKm) ||
+        radiusKm < 0.5 ||
+        radiusKm > 50 ||
+        (hasDrop && !isValidCoordinate(dropLat, dropLng))
+      ) {
+        res.status(400).json({
+          error:
+            "Provide valid coordinates and radius (0.5 to 50 km) to search.",
+        });
+        return;
+      }
+
+      searchFilter = { pickupLat, pickupLng, dropLat, dropLng, radiusKm };
+    }
+
+    const blockedIds = await getBlockedUserIds(userId);
+      const blockedSet = new Set(blockedIds);
 
       const [rawCreatedRides, requests] = await Promise.all([
         prisma.ride.findMany({
@@ -148,7 +349,12 @@ ridesRouter.get(
           },
         }),
         prisma.joinRequest.findMany({
-          where: { userId },
+          where: {
+            userId,
+            ride: {
+              creatorId: { notIn: blockedIds },
+            },
+          },
           orderBy: { createdAt: "desc" },
           include: {
             ride: {
@@ -161,6 +367,10 @@ ridesRouter.get(
                     dateOfBirth: true,
                   },
                 },
+                joinRequests: {
+                  where: { status: "accepted" },
+                  select: { id: true },
+                },
               },
             },
           },
@@ -168,11 +378,16 @@ ridesRouter.get(
       ]);
 
       const createdRides = rawCreatedRides.map((ride) => {
-        const formattedRequests = ride.joinRequests.map((jr) => ({
-          id: jr.id,
-          status: jr.status,
-          user: toPublicCreator(jr.user),
-        }));
+        const acceptedCount = ride.joinRequests.filter(
+          (jr) => jr.status === "accepted"
+        ).length;
+        const formattedRequests = ride.joinRequests
+          .filter((jr) => !blockedSet.has(jr.userId))
+          .map((jr) => ({
+            id: jr.id,
+            status: jr.status,
+            user: toPublicCreator(jr.user),
+          }));
         const pendingCount = formattedRequests.filter(
           (jr) => jr.status === "pending"
         ).length;
@@ -181,15 +396,14 @@ ridesRouter.get(
           id: ride.id,
           creatorId: ride.creatorId,
           pickupName: ride.pickupName,
-          pickupLat: ride.pickupLat,
-          pickupLng: ride.pickupLng,
           dropName: ride.dropName,
-          dropLat: ride.dropLat,
-          dropLng: ride.dropLng,
+          ...formatRideCoords(ride, true),
           departFrom: ride.departFrom,
           departTo: ride.departTo,
           vehicle: ride.vehicle,
           seats: ride.seats,
+          totalFare: ride.totalFare,
+          fareSplit: calculateFareSplit(ride.totalFare, acceptedCount),
           status: ride.status,
           pendingCount,
           requests: formattedRequests,
@@ -206,15 +420,17 @@ ridesRouter.get(
           id: reqItem.ride.id,
           creatorId: reqItem.ride.creatorId,
           pickupName: reqItem.ride.pickupName,
-          pickupLat: reqItem.ride.pickupLat,
-          pickupLng: reqItem.ride.pickupLng,
           dropName: reqItem.ride.dropName,
-          dropLat: reqItem.ride.dropLat,
-          dropLng: reqItem.ride.dropLng,
+          ...formatRideCoords(reqItem.ride, reqItem.status === "accepted"),
           departFrom: reqItem.ride.departFrom,
           departTo: reqItem.ride.departTo,
           vehicle: reqItem.ride.vehicle,
           seats: reqItem.ride.seats,
+          totalFare: reqItem.ride.totalFare,
+          fareSplit: calculateFareSplit(
+            reqItem.ride.totalFare,
+            reqItem.ride.joinRequests.length
+          ),
           status: reqItem.ride.status,
           creator: toPublicCreator(reqItem.ride.creator),
         },
@@ -404,6 +620,12 @@ ridesRouter.post("/", requireAuth, async (req: AuthRequest, res: Response) => {
       return;
     }
 
+    const fareCheck = parseOptionalTotalFare(req.body?.totalFare);
+    if (!fareCheck.ok) {
+      res.status(400).json({ error: fareCheck.error, field: "fare" });
+      return;
+    }
+
     const overlappingRide = await prisma.ride.findFirst({
       where: {
         creatorId,
@@ -433,6 +655,7 @@ ridesRouter.post("/", requireAuth, async (req: AuthRequest, res: Response) => {
         departTo,
         vehicle,
         seats,
+        totalFare: fareCheck.value,
         status: "open",
       },
     });
@@ -443,3 +666,49 @@ ridesRouter.post("/", requireAuth, async (req: AuthRequest, res: Response) => {
     res.status(500).json({ error: "Something went wrong. Please try again." });
   }
 });
+
+// Creator only: set or edit totalFare (in paise)
+ridesRouter.patch(
+  "/:id/fare",
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const userId = req.userId;
+      if (!userId) {
+        res.status(401).json({ error: "Please log in first." });
+        return;
+      }
+
+      const rideId = String(req.params.id);
+      const ride = await prisma.ride.findUnique({ where: { id: rideId } });
+      if (!ride) {
+        res.status(404).json({ error: "Ride not found." });
+        return;
+      }
+      if (ride.creatorId !== userId) {
+        res.status(403).json({
+          error: "Only the ride creator can set or edit the fare.",
+        });
+        return;
+      }
+
+      const fareCheck = parseOptionalTotalFare(req.body?.totalFare);
+      if (!fareCheck.ok) {
+        res.status(400).json({ error: fareCheck.error });
+        return;
+      }
+
+      const updated = await prisma.ride.update({
+        where: { id: rideId },
+        data: { totalFare: fareCheck.value },
+      });
+
+      res.json({ ride: updated });
+    } catch (error) {
+      console.error("update fare error:", error);
+      res
+        .status(500)
+        .json({ error: "Something went wrong. Please try again." });
+    }
+  }
+);

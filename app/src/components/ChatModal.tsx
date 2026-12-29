@@ -6,6 +6,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,11 +14,14 @@ import {
 } from "react-native";
 import {
   acceptJoinRequest,
+  blockUser,
   ChatThreadResponse,
   fetchChatMessages,
+  giveFreeChatConsent,
   rejectJoinRequest,
   sendChatMessage,
 } from "../api";
+import { ReportModal } from "./ReportModal";
 
 type Props = {
   token: string;
@@ -42,6 +46,12 @@ function formatMessageTime(iso: string): string {
   return `${h}:${m}`;
 }
 
+function hasUnsafeContent(text: string): boolean {
+  const digitsOnly = text.replace(/[\s\-()+]/g, "");
+  if (/\d{10,}/.test(digitsOnly)) return true;
+  return /\b(fuck|shit|bitch|asshole|bastard|idiot|stupid|bc|mc)\b/i.test(text);
+}
+
 export function ChatModal({
   token,
   currentUserId,
@@ -53,6 +63,8 @@ export function ChatModal({
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [acting, setActing] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+  const [safetyWarning, setSafetyWarning] = useState<string | null>(null);
 
   const loadMessages = useCallback(async () => {
     if (!joinRequestId) return;
@@ -67,6 +79,7 @@ export function ChatModal({
   useEffect(() => {
     if (!joinRequestId) {
       setThread(null);
+      setSafetyWarning(null);
       return;
     }
     loadMessages();
@@ -76,15 +89,15 @@ export function ChatModal({
 
   if (!joinRequestId) return null;
 
-  async function handleSend() {
+  async function doSendText(trimmed: string) {
     if (!joinRequestId) return;
-    const trimmed = text.trim();
-    if (!trimmed) return;
-
     setSending(true);
     try {
-      await sendChatMessage(token, joinRequestId, trimmed);
+      const res = await sendChatMessage(token, joinRequestId, {
+        text: trimmed,
+      });
       setText("");
+      setSafetyWarning(res.warning ?? null);
       await loadMessages();
       onUpdated();
     } catch (err) {
@@ -94,6 +107,58 @@ export function ChatModal({
       );
     } finally {
       setSending(false);
+    }
+  }
+
+  function handleSendText() {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    if (hasUnsafeContent(trimmed)) {
+      Alert.alert(
+        "Safety Warning",
+        "Your message looks like it contains a phone number or abusive word. Are you sure you want to send it?",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Send Anyway", onPress: () => doSendText(trimmed) },
+        ]
+      );
+      return;
+    }
+
+    doSendText(trimmed);
+  }
+
+  async function handleQuickMessage(quickMessageId: string) {
+    if (!joinRequestId) return;
+    setSending(true);
+    try {
+      await sendChatMessage(token, joinRequestId, { quickMessageId });
+      await loadMessages();
+      onUpdated();
+    } catch (err) {
+      Alert.alert(
+        "Could not send",
+        err instanceof Error ? err.message : "Please try again."
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleConsent() {
+    if (!joinRequestId) return;
+    setActing(true);
+    try {
+      await giveFreeChatConsent(token, joinRequestId);
+      await loadMessages();
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        err instanceof Error ? err.message : "Could not update consent."
+      );
+    } finally {
+      setActing(false);
     }
   }
 
@@ -131,9 +196,41 @@ export function ChatModal({
     }
   }
 
+  function handleBlockOther() {
+    if (!thread) return;
+    Alert.alert(
+      `Block ${thread.otherUser.name}?`,
+      "You will no longer see each other's rides, send requests, or chat.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Block",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await blockUser(token, thread.otherUser.id);
+              onUpdated();
+              onClose();
+            } catch (err) {
+              Alert.alert(
+                "Error",
+                err instanceof Error ? err.message : "Could not block user."
+              );
+            }
+          },
+        },
+      ]
+    );
+  }
+
   const showCreatorActions =
     thread?.isCreator &&
     (thread.status === "chatting" || thread.status === "pending");
+
+  const myQuickMessages =
+    thread?.quickMessages.filter((qm) =>
+      thread.isCreator ? qm.role === "creator" : qm.role === "requester"
+    ) ?? [];
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
@@ -185,6 +282,23 @@ export function ChatModal({
           )}
         </View>
 
+        {thread && (
+          <View style={styles.safetyStrip}>
+            <Pressable onPress={() => setShowReport(true)}>
+              <Text style={styles.safetyLink}>Report</Text>
+            </Pressable>
+            <Pressable onPress={handleBlockOther}>
+              <Text style={styles.safetyDangerLink}>Block</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {safetyWarning && (
+          <View style={styles.warningBanner}>
+            <Text style={styles.warningText}>{safetyWarning}</Text>
+          </View>
+        )}
+
         {/* Messages */}
         <FlatList
           style={styles.messagesList}
@@ -226,8 +340,12 @@ export function ChatModal({
           }}
         />
 
-        {/* Input or Locked Notice */}
-        {thread?.canSend ? (
+        {/* Input / Quick Messages / Locked */}
+        {!thread?.canSend ? (
+          <View style={styles.lockedBar}>
+            <Text style={styles.lockedText}>Chat is locked.</Text>
+          </View>
+        ) : thread.isFreeChatUnlocked ? (
           <View style={styles.inputBar}>
             <TextInput
               style={styles.input}
@@ -242,20 +360,54 @@ export function ChatModal({
                 (!text.trim() || sending) && styles.sendButtonDisabled,
               ]}
               disabled={!text.trim() || sending}
-              onPress={handleSend}
+              onPress={handleSendText}
             >
               <Text style={styles.sendText}>Send</Text>
             </Pressable>
           </View>
         ) : (
-          <View style={styles.lockedBar}>
-            <Text style={styles.lockedText}>
-              {thread?.status === "accepted"
-                ? "Request accepted — chat is locked."
-                : "Chat is locked."}
-            </Text>
+          <View style={styles.quickPanel}>
+            <View style={styles.consentRow}>
+              <Text style={styles.quickLabel}>Quick messages only</Text>
+              {thread.myConsent ? (
+                <Text style={styles.consentWaiting}>
+                  Waiting for {thread.otherUser.name} to allow free chat...
+                </Text>
+              ) : (
+                <Pressable
+                  style={styles.consentButton}
+                  disabled={acting}
+                  onPress={handleConsent}
+                >
+                  <Text style={styles.consentButtonText}>Allow Free Chat</Text>
+                </Pressable>
+              )}
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.quickChipsRow}
+            >
+              {myQuickMessages.map((qm) => (
+                <Pressable
+                  key={qm.id}
+                  style={[styles.quickChip, sending && styles.sendButtonDisabled]}
+                  disabled={sending}
+                  onPress={() => handleQuickMessage(qm.id)}
+                >
+                  <Text style={styles.quickChipText}>{qm.text}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
           </View>
         )}
+
+        <ReportModal
+          token={token}
+          targetUser={showReport && thread ? thread.otherUser : null}
+          onClose={() => setShowReport(false)}
+        />
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -329,6 +481,38 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontSize: 16,
     fontWeight: "bold",
+  },
+  safetyStrip: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: "#ffffff",
+    borderBottomWidth: 1,
+    borderBottomColor: "#e5e7eb",
+  },
+  safetyLink: {
+    color: "#4b5563",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  safetyDangerLink: {
+    color: "#dc2626",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  warningBanner: {
+    backgroundColor: "#fef3c7",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#fde68a",
+  },
+  warningText: {
+    color: "#92400e",
+    fontSize: 12,
+    fontWeight: "600",
   },
   messagesList: {
     flex: 1,
@@ -413,6 +597,61 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontSize: 14,
     fontWeight: "600",
+  },
+  quickPanel: {
+    backgroundColor: "#ffffff",
+    borderTopWidth: 1,
+    borderTopColor: "#e5e7eb",
+    paddingTop: 10,
+    paddingBottom: 24,
+    gap: 8,
+  },
+  consentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  quickLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#6b7280",
+  },
+  consentWaiting: {
+    fontSize: 12,
+    color: "#2563eb",
+    flexShrink: 1,
+    textAlign: "right",
+  },
+  consentButton: {
+    borderWidth: 1,
+    borderColor: "#2563eb",
+    borderRadius: 14,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+  },
+  consentButtonText: {
+    color: "#2563eb",
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  quickChipsRow: {
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  quickChip: {
+    backgroundColor: "#f3f4f6",
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderRadius: 18,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  quickChipText: {
+    color: "#111827",
+    fontSize: 13,
+    fontWeight: "500",
   },
   lockedBar: {
     padding: 16,

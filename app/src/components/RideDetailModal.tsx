@@ -1,11 +1,16 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import * as Location from "expo-location";
 import MapView, { Marker } from "react-native-maps";
 import {
   askQuestionOnRide,
+  blockUser,
+  formatPaise,
   PublicRide,
   requestToJoinRide,
 } from "../api";
+import { openRouteInGoogleMaps } from "../location";
+import { ReportModal } from "./ReportModal";
 
 type Props = {
   token: string;
@@ -41,6 +46,15 @@ export function RideDetailModal({
 }: Props) {
   const mapRef = useRef<MapView | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+  const [hasLocationPermission, setHasLocationPermission] = useState(false);
+
+  useEffect(() => {
+    if (!ride) return;
+    Location.getForegroundPermissionsAsync()
+      .then((perm) => setHasLocationPermission(perm.status === "granted"))
+      .catch(() => setHasLocationPermission(false));
+  }, [ride]);
 
   if (!ride) return null;
 
@@ -96,6 +110,33 @@ export function RideDetailModal({
     }
   }
 
+  function handleBlockCreator() {
+    if (!ride) return;
+    Alert.alert(
+      `Block ${ride.creator.name}?`,
+      "You will no longer see each other's rides, send requests, or chat.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Block",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await blockUser(token, ride.creator.id);
+              onRequestSent();
+              onClose();
+            } catch (err) {
+              Alert.alert(
+                "Error",
+                err instanceof Error ? err.message : "Could not block user."
+              );
+            }
+          },
+        },
+      ]
+    );
+  }
+
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <View style={styles.container}>
@@ -111,6 +152,7 @@ export function RideDetailModal({
         <MapView
           ref={mapRef}
           style={styles.map}
+          showsUserLocation={hasLocationPermission}
           initialRegion={{
             latitude: (pickup.latitude + drop.latitude) / 2,
             longitude: (pickup.longitude + drop.longitude) / 2,
@@ -148,6 +190,43 @@ export function RideDetailModal({
               {ride.creator.name}, {ride.creator.age} ({ride.creator.gender})
             </Text>
           </Text>
+          <Text style={styles.detailRow}>
+            {ride.fareSplit ? (
+              <>
+                Fare:{" "}
+                <Text style={styles.bold}>
+                  {formatPaise(ride.fareSplit.totalFare)}
+                </Text>{" "}
+                • Rider share:{" "}
+                <Text style={styles.bold}>
+                  {formatPaise(ride.fareSplit.riderSharePaise)}
+                </Text>{" "}
+                ({ride.fareSplit.totalPeople} people)
+              </>
+            ) : (
+              "Fare: Not specified"
+            )}
+          </Text>
+
+          {ride.hasExactLocation === false && (
+            <Text style={styles.approxNote}>
+              Approximate area shown until your request is accepted.
+            </Text>
+          )}
+
+          <Pressable
+            style={styles.mapsButton}
+            onPress={() =>
+              openRouteInGoogleMaps(
+                ride.pickupLat,
+                ride.pickupLng,
+                ride.dropLat,
+                ride.dropLng
+              )
+            }
+          >
+            <Text style={styles.mapsText}>Open in Google Maps</Text>
+          </Pressable>
 
           <View style={styles.buttonRow}>
             <Pressable
@@ -183,10 +262,31 @@ export function RideDetailModal({
             </Pressable>
           </View>
 
+          <View style={styles.safetyRow}>
+            <Pressable onPress={() => setShowReport(true)}>
+              <Text style={styles.safetyLink}>Report {ride.creator.firstName}</Text>
+            </Pressable>
+            <Pressable onPress={handleBlockCreator}>
+              <Text style={styles.safetyDangerLink}>
+                Block {ride.creator.firstName}
+              </Text>
+            </Pressable>
+          </View>
+
           <Pressable style={styles.closeButton} onPress={onClose}>
             <Text style={styles.closeText}>Close</Text>
           </Pressable>
         </View>
+
+        <ReportModal
+          token={token}
+          targetUser={
+            showReport
+              ? { id: ride.creator.id, name: ride.creator.name }
+              : null
+          }
+          onClose={() => setShowReport(false)}
+        />
       </View>
     </Modal>
   );
@@ -277,5 +377,37 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.5,
+  },
+  safetyRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: 4,
+  },
+  safetyLink: {
+    color: "#4b5563",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  safetyDangerLink: {
+    color: "#dc2626",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  approxNote: {
+    fontSize: 12,
+    color: "#6b7280",
+  },
+  mapsButton: {
+    borderWidth: 1,
+    borderColor: "#2563eb",
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: "center",
+    marginTop: 2,
+  },
+  mapsText: {
+    color: "#2563eb",
+    fontSize: 14,
+    fontWeight: "600",
   },
 });

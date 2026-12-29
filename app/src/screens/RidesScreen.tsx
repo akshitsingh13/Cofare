@@ -9,18 +9,31 @@ import {
   Text,
   View,
 } from "react-native";
+import * as Location from "expo-location";
 import {
   cancelRide,
   CreatedRideWithRequests,
   fetchFindRides,
   fetchMyRides,
+  formatPaise,
   MyRequestedRide,
   PublicRide,
+  RadiusSearchParams,
   withdrawJoinRequest,
 } from "../api";
 import { ChatModal } from "../components/ChatModal";
 import { CreatorRideModal } from "../components/CreatorRideModal";
+import { Coordinates, MapPickerModal } from "../components/MapPickerModal";
+import { NearbyRidesMap } from "../components/NearbyRidesMap";
 import { RideDetailModal } from "../components/RideDetailModal";
+import {
+  CityInfo,
+  DEFAULT_CITY,
+  getFastCurrentPosition,
+  reverseGeocodeLocation,
+} from "../location";
+
+const RADIUS_OPTIONS = [1, 2, 5, 10];
 
 type Props = {
   token: string;
@@ -64,12 +77,46 @@ export function RidesScreen({ token, currentUserId, refreshKey }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
+  // Radius search state
+  const [city, setCity] = useState<CityInfo>(DEFAULT_CITY);
+  const [showRadiusFilter, setShowRadiusFilter] = useState(false);
+  const [searchPickup, setSearchPickup] = useState<Coordinates | null>(null);
+  const [searchPickupName, setSearchPickupName] = useState("");
+  const [searchDrop, setSearchDrop] = useState<Coordinates | null>(null);
+  const [searchDropName, setSearchDropName] = useState("");
+  const [radiusKm, setRadiusKm] = useState(5);
+  const [activeSearch, setActiveSearch] = useState<RadiusSearchParams | null>(
+    null
+  );
+  const [mapTarget, setMapTarget] = useState<"pickup" | "drop" | null>(null);
+
+  useEffect(() => {
+    Location.getForegroundPermissionsAsync()
+      .then(async (perm) => {
+        if (perm.status !== "granted") return;
+        const coords = await getFastCurrentPosition();
+        if (!coords) return;
+        const info = await reverseGeocodeLocation(
+          coords.latitude,
+          coords.longitude
+        );
+        setCity({
+          name: info.city || DEFAULT_CITY.name,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        });
+      })
+      .catch(() => {
+        // Keep default city
+      });
+  }, []);
+
   const loadData = useCallback(async () => {
     setError("");
     setRefreshing(true);
     try {
       const [findRes, mineRes] = await Promise.all([
-        fetchFindRides(token),
+        fetchFindRides(token, activeSearch),
         fetchMyRides(token),
       ]);
       setFindRides(findRes.rides);
@@ -80,7 +127,7 @@ export function RidesScreen({ token, currentUserId, refreshKey }: Props) {
     } finally {
       setRefreshing(false);
     }
-  }, [token]);
+  }, [token, activeSearch]);
 
   useEffect(() => {
     loadData();
@@ -166,6 +213,118 @@ export function RidesScreen({ token, currentUserId, refreshKey }: Props) {
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
+      {section === "find" && (
+        <NearbyRidesMap
+          token={token}
+          onSelectRide={(ride) => setSelectedRide(ride)}
+        />
+      )}
+
+      {section === "find" && (
+        <View style={styles.filterContainer}>
+          <Pressable
+            style={styles.filterHeaderBtn}
+            onPress={() => setShowRadiusFilter((prev) => !prev)}
+          >
+            <Text style={styles.filterHeaderText}>
+              {activeSearch
+                ? `Radius filter: ${activeSearch.radiusKm} km (active)`
+                : "Search by radius"}
+            </Text>
+            <Text style={styles.filterToggleIcon}>
+              {showRadiusFilter ? "▲" : "▼"}
+            </Text>
+          </Pressable>
+
+          {showRadiusFilter && (
+            <View style={styles.filterBody}>
+              <Pressable
+                style={styles.filterPickBtn}
+                onPress={() => setMapTarget("pickup")}
+              >
+                <Text style={styles.filterPickText}>
+                  {searchPickup
+                    ? `Pickup: ${searchPickupName || "Pin set"}`
+                    : "Pick Pickup on Map"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.filterPickBtn}
+                onPress={() => setMapTarget("drop")}
+              >
+                <Text style={styles.filterPickText}>
+                  {searchDrop
+                    ? `Drop: ${searchDropName || "Pin set"}`
+                    : "Pick Drop on Map"}
+                </Text>
+              </Pressable>
+
+              <View style={styles.radiusRow}>
+                {RADIUS_OPTIONS.map((km) => (
+                  <Pressable
+                    key={km}
+                    style={[
+                      styles.radiusChip,
+                      radiusKm === km && styles.radiusChipSelected,
+                    ]}
+                    onPress={() => setRadiusKm(km)}
+                  >
+                    <Text
+                      style={[
+                        styles.radiusText,
+                        radiusKm === km && styles.radiusTextSelected,
+                      ]}
+                    >
+                      {km} km
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <View style={styles.filterActions}>
+                <Pressable
+                  style={styles.clearFilterBtn}
+                  onPress={() => {
+                    setSearchPickup(null);
+                    setSearchPickupName("");
+                    setSearchDrop(null);
+                    setSearchDropName("");
+                    setActiveSearch(null);
+                    setShowRadiusFilter(false);
+                  }}
+                >
+                  <Text style={styles.clearFilterText}>Clear</Text>
+                </Pressable>
+
+                <Pressable
+                  style={styles.applyFilterBtn}
+                  onPress={() => {
+                    if (!searchPickup || !searchDrop) {
+                      Alert.alert(
+                        "Pick both locations",
+                        "Choose both Pickup and Drop on the map first."
+                      );
+                      return;
+                    }
+                    setActiveSearch({
+                      pickupLat: searchPickup.latitude,
+                      pickupLng: searchPickup.longitude,
+                      dropLat: searchDrop.latitude,
+                      dropLng: searchDrop.longitude,
+                      radiusKm,
+                    });
+                    setShowRadiusFilter(false);
+                  }}
+                >
+                  <Text style={styles.applyFilterText}>Apply</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+        </View>
+      )}
+
       {section === "find" ? (
         <FlatList
           data={findRides}
@@ -177,7 +336,7 @@ export function RidesScreen({ token, currentUserId, refreshKey }: Props) {
           ListEmptyComponent={
             !refreshing ? (
               <Text style={styles.emptyText}>No rides yet. Create one.</Text>
-            ) : null
+            ) : undefined
           }
           renderItem={({ item }) => (
             <Pressable
@@ -193,6 +352,11 @@ export function RidesScreen({ token, currentUserId, refreshKey }: Props) {
               <Text style={styles.metaText}>
                 {item.vehicle} • {item.seats} seat(s) left • By{" "}
                 {item.creator.firstName}
+              </Text>
+              <Text style={styles.metaText}>
+                {item.fareSplit
+                  ? `Fare: ${formatPaise(item.fareSplit.totalFare)} • Share: ${formatPaise(item.fareSplit.riderSharePaise)}`
+                  : "Fare: Not specified"}
               </Text>
             </Pressable>
           )}
@@ -225,6 +389,11 @@ export function RidesScreen({ token, currentUserId, refreshKey }: Props) {
                 <Text style={styles.metaText}>
                   {ride.vehicle} • {ride.seats} seat(s) • Status:{" "}
                   <Text style={styles.statusBold}>{ride.status}</Text>
+                </Text>
+                <Text style={styles.metaText}>
+                  {ride.fareSplit
+                    ? `Fare: ${formatPaise(ride.fareSplit.totalFare)} • Your share: ${formatPaise(ride.fareSplit.creatorSharePaise)}`
+                    : "Fare: Not specified"}
                 </Text>
                 <Text style={styles.pendingText}>
                   {ride.pendingCount} pending request(s) — tap to view
@@ -272,6 +441,11 @@ export function RidesScreen({ token, currentUserId, refreshKey }: Props) {
                 <Text style={styles.metaText}>
                   By {reqItem.ride.creator.firstName} • Request status:{" "}
                   <Text style={styles.statusBold}>{reqItem.status}</Text>
+                </Text>
+                <Text style={styles.metaText}>
+                  {reqItem.ride.fareSplit
+                    ? `Fare: ${formatPaise(reqItem.ride.fareSplit.totalFare)} • Rider share: ${formatPaise(reqItem.ride.fareSplit.riderSharePaise)}`
+                    : "Fare: Not specified"}
                 </Text>
 
                 <View style={styles.reqActions}>
@@ -330,6 +504,28 @@ export function RidesScreen({ token, currentUserId, refreshKey }: Props) {
         joinRequestId={chatJoinRequestId}
         onClose={() => setChatJoinRequestId(null)}
         onUpdated={loadData}
+      />
+
+      <MapPickerModal
+        visible={mapTarget !== null}
+        title={
+          mapTarget === "pickup"
+            ? "Pick Search Pickup"
+            : "Pick Search Drop"
+        }
+        city={city}
+        initialCoords={mapTarget === "pickup" ? searchPickup : searchDrop}
+        onCancel={() => setMapTarget(null)}
+        onConfirm={(coords, suggestedName) => {
+          if (mapTarget === "pickup") {
+            setSearchPickup(coords);
+            setSearchPickupName(suggestedName);
+          } else if (mapTarget === "drop") {
+            setSearchDrop(coords);
+            setSearchDropName(suggestedName);
+          }
+          setMapTarget(null);
+        }}
       />
     </View>
   );
@@ -459,5 +655,100 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.5,
+  },
+  filterContainer: {
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: "#e5e7eb",
+    borderRadius: 10,
+    backgroundColor: "#f9fafb",
+  },
+  filterHeaderBtn: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  filterHeaderText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#111827",
+  },
+  filterToggleIcon: {
+    fontSize: 12,
+    color: "#6b7280",
+  },
+  filterBody: {
+    padding: 12,
+    paddingTop: 4,
+    gap: 8,
+  },
+  filterPickBtn: {
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderRadius: 8,
+    padding: 10,
+    backgroundColor: "#ffffff",
+  },
+  filterPickText: {
+    fontSize: 14,
+    color: "#111827",
+  },
+  radiusRow: {
+    flexDirection: "row",
+    gap: 6,
+  },
+  radiusChip: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+  },
+  radiusChipSelected: {
+    backgroundColor: "#111827",
+    borderColor: "#111827",
+  },
+  radiusText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#111827",
+  },
+  radiusTextSelected: {
+    color: "#ffffff",
+  },
+  filterActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 2,
+  },
+  clearFilterBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+  },
+  clearFilterText: {
+    color: "#111827",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  applyFilterBtn: {
+    flex: 2,
+    backgroundColor: "#111827",
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  applyFilterText: {
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "600",
   },
 });

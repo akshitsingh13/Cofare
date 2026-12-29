@@ -20,9 +20,13 @@ model User {
   phoneNumber  String   @unique
   passwordHash String
   createdAt    DateTime      @default(now())
-  rides        Ride[]
-  joinRequests JoinRequest[]
-  messages     Message[]
+  rides           Ride[]
+  joinRequests    JoinRequest[]
+  messages        Message[]
+  blocksGiven     Block[]       @relation("BlocksGiven")
+  blocksReceived  Block[]       @relation("BlocksReceived")
+  reportsMade     Report[]      @relation("ReportsMade")
+  reportsReceived Report[]      @relation("ReportsReceived")
 }
 
 model Otp {
@@ -45,8 +49,9 @@ model Ride {
   dropLng    Float
   departFrom DateTime
   departTo   DateTime
-  vehicle    String
-  seats      Int
+  vehicle      String
+  seats        Int
+  totalFare    Int?
   status       String        @default("open")
   createdAt    DateTime      @default(now())
   joinRequests JoinRequest[]
@@ -58,8 +63,10 @@ model JoinRequest {
   ride      Ride     @relation(fields: [rideId], references: [id])
   userId    String
   user      User     @relation(fields: [userId], references: [id])
-  status    String    @default("pending")
-  createdAt DateTime  @default(now())
+  status                   String    @default("pending")
+  creatorConsentFreeChat   Boolean   @default(false)
+  requesterConsentFreeChat Boolean   @default(false)
+  createdAt                DateTime  @default(now())
   messages  Message[]
 
   @@unique([rideId, userId])
@@ -73,4 +80,25 @@ model Message {
   sender        User        @relation(fields: [senderId], references: [id])
   text          String
   createdAt     DateTime    @default(now())
+}
+
+model Block {
+  id        String   @id @default(uuid())
+  blockerId String
+  blocker   User     @relation("BlocksGiven", fields: [blockerId], references: [id])
+  blockedId String
+  blocked   User     @relation("BlocksReceived", fields: [blockedId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+}
+
+model Report {
+  id         String   @id @default(uuid())
+  reporterId String
+  reporter   User     @relation("ReportsMade", fields: [reporterId], references: [id])
+  reportedId String
+  reported   User     @relation("ReportsReceived", fields: [reportedId], references: [id])
+  reason     String
+  createdAt  DateTime @default(now())
 }

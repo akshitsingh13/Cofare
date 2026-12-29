@@ -1,3 +1,69 @@
+import { Linking } from "react-native";
+import * as Location from "expo-location";
+
+export type LatLng = {
+  latitude: number;
+  longitude: number;
+};
+
+let cachedCoords: LatLng | null = null;
+
+export async function getFastCurrentPosition(
+  onFresh?: (coords: LatLng) => void
+): Promise<LatLng | null> {
+  if (cachedCoords) {
+    // Refine in background
+    Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    })
+      .then((pos) => {
+        const fresh = {
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        };
+        cachedCoords = fresh;
+        onFresh?.(fresh);
+      })
+      .catch(() => {});
+    return cachedCoords;
+  }
+
+  const lastKnown = await Location.getLastKnownPositionAsync({
+    maxAge: 120000,
+  });
+
+  if (lastKnown) {
+    const fast = {
+      latitude: lastKnown.coords.latitude,
+      longitude: lastKnown.coords.longitude,
+    };
+    cachedCoords = fast;
+    Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    })
+      .then((pos) => {
+        const fresh = {
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        };
+        cachedCoords = fresh;
+        onFresh?.(fresh);
+      })
+      .catch(() => {});
+    return fast;
+  }
+
+  const current = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.Balanced,
+  });
+  const coords = {
+    latitude: current.coords.latitude,
+    longitude: current.coords.longitude,
+  };
+  cachedCoords = coords;
+  return coords;
+}
+
 export type CityInfo = {
   name: string;
   latitude: number;
@@ -38,11 +104,88 @@ export function getDistanceKm(
 }
 
 type NominatimSearchItem = {
+  place_id?: number;
   lat: string;
   lon: string;
   name?: string;
   display_name?: string;
 };
+
+export type PlaceSuggestion = {
+  id: string;
+  name: string;
+  subtitle: string;
+  latitude: number;
+  longitude: number;
+};
+
+type PhotonFeature = {
+  geometry: {
+    coordinates: [number, number]; // [lng, lat]
+  };
+  properties: {
+    osm_id?: number;
+    name?: string;
+    street?: string;
+    district?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+  };
+};
+
+type PhotonResponse = {
+  features?: PhotonFeature[];
+};
+
+export async function searchPlaceSuggestions(
+  query: string,
+  city: CityInfo
+): Promise<PlaceSuggestion[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+
+  // Photon is an OpenStreetMap-based autocomplete API that finds shops, schools, offices, and landmarks
+  const url =
+    `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}` +
+    `&lat=${city.latitude}&lon=${city.longitude}&limit=6`;
+
+  const response = await fetch(url, { headers: NOMINATIM_HEADERS });
+  if (!response.ok) return [];
+
+  const data = (await response.json()) as PhotonResponse;
+  const features = data.features ?? [];
+  const suggestions: PlaceSuggestion[] = [];
+
+  for (let i = 0; i < features.length; i++) {
+    const f = features[i];
+    const [longitude, latitude] = f.geometry.coordinates;
+    if (
+      typeof latitude !== "number" ||
+      typeof longitude !== "number" ||
+      Number.isNaN(latitude) ||
+      Number.isNaN(longitude)
+    ) {
+      continue;
+    }
+
+    const p = f.properties;
+    const name = p.name || p.street || p.district || p.city || trimmed;
+    const subtitleParts = [p.street, p.district, p.city, p.state].filter(
+      (part): part is string => Boolean(part) && part !== name
+    );
+
+    suggestions.push({
+      id: String(p.osm_id ?? `${latitude}-${longitude}-${i}`),
+      name,
+      subtitle: subtitleParts.slice(0, 3).join(", "),
+      latitude,
+      longitude,
+    });
+  }
+
+  return suggestions;
+}
 
 export async function searchCity(query: string): Promise<CityInfo | null> {
   const trimmed = query.trim();
@@ -113,4 +256,14 @@ export async function reverseGeocodeLocation(
         "Selected location";
 
   return { placeName, city };
+}
+
+export function openRouteInGoogleMaps(
+  pickupLat: number,
+  pickupLng: number,
+  dropLat: number,
+  dropLng: number
+): Promise<void> {
+  const url = `https://www.google.com/maps/dir/?api=1&origin=${pickupLat},${pickupLng}&destination=${dropLat},${dropLng}`;
+  return Linking.openURL(url);
 }

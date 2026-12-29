@@ -1,6 +1,7 @@
 import { Response, Router } from "express";
 import { prisma } from "../prisma";
 import { AuthRequest, requireAuth } from "../middleware/auth";
+import { isBlockedBetween } from "../safety";
 
 export const requestsRouter = Router();
 
@@ -34,6 +35,10 @@ requestsRouter.post(
       }
       if (ride.creatorId === userId) {
         res.status(400).json({ error: "You cannot request your own ride." });
+        return;
+      }
+      if (await isBlockedBetween(userId, ride.creatorId)) {
+        res.status(403).json({ error: "Cannot interact with this user." });
         return;
       }
       if (ride.status !== "open") {
@@ -115,6 +120,10 @@ requestsRouter.post(
           .json({ error: "You cannot ask a question on your own ride." });
         return;
       }
+      if (await isBlockedBetween(userId, ride.creatorId)) {
+        res.status(403).json({ error: "Cannot interact with this user." });
+        return;
+      }
       if (ride.status !== "open") {
         res.status(400).json({ error: "This ride is not open." });
         return;
@@ -194,6 +203,9 @@ requestsRouter.post(
             403,
             "Only the ride creator can accept requests."
           );
+        }
+        if (await isBlockedBetween(userId, joinRequest.userId)) {
+          throw new HttpError(403, "Cannot interact with this user.");
         }
         if (
           joinRequest.status !== "pending" &&

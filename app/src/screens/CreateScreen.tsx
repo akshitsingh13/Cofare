@@ -20,6 +20,7 @@ import {
   CityInfo,
   DEFAULT_CITY,
   getDistanceKm,
+  getFastCurrentPosition,
   reverseGeocodeLocation,
   searchCity,
 } from "../location";
@@ -74,6 +75,8 @@ export function CreateScreen({ token, onRideCreated }: Props) {
 
   const [vehicle, setVehicle] = useState<"Auto" | "Cab" | null>(null);
   const [seats, setSeats] = useState<number | null>(null);
+  const [fareKnown, setFareKnown] = useState(false);
+  const [fareRupees, setFareRupees] = useState("");
 
   const [mapTarget, setMapTarget] = useState<MapTarget>(null);
   const [pickerMode, setPickerMode] = useState<PickerMode>(null);
@@ -88,8 +91,9 @@ export function CreateScreen({ token, onRideCreated }: Props) {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== "granted") return;
 
-        const pos = await Location.getCurrentPositionAsync({});
-        const { latitude, longitude } = pos.coords;
+        const coords = await getFastCurrentPosition();
+        if (!coords) return;
+        const { latitude, longitude } = coords;
         const info = await reverseGeocodeLocation(latitude, longitude);
         setCity({
           name: info.city || DEFAULT_CITY.name,
@@ -227,6 +231,16 @@ export function CreateScreen({ token, onRideCreated }: Props) {
       return;
     }
 
+    let totalFarePaise: number | null = null;
+    if (fareKnown) {
+      const parsed = Number(fareRupees.trim());
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        setFieldError("fare", "Enter a valid fare amount in ₹.");
+        return;
+      }
+      totalFarePaise = Math.round(parsed * 100);
+    }
+
     const departFrom = combineDateAndTime(rideDate, fromTime);
     const departTo = combineDateAndTime(rideDate, toTime);
 
@@ -243,6 +257,7 @@ export function CreateScreen({ token, onRideCreated }: Props) {
         departTo: departTo.toISOString(),
         vehicle,
         seats,
+        totalFare: totalFarePaise,
       });
 
       // Reset form for the next ride
@@ -255,6 +270,8 @@ export function CreateScreen({ token, onRideCreated }: Props) {
       setToTime(null);
       setVehicle(null);
       setSeats(null);
+      setFareKnown(false);
+      setFareRupees("");
 
       Alert.alert("Ride created");
       onRideCreated();
@@ -470,7 +487,61 @@ export function CreateScreen({ token, onRideCreated }: Props) {
         <Text style={styles.error}>{errorMessage}</Text>
       ) : null}
 
-      {/* 7. Create ride button */}
+      {/* Fare (optional) */}
+      <Text style={styles.label}>7. Fare (optional)</Text>
+      <View style={styles.row}>
+        <Pressable
+          style={[
+            styles.optionButton,
+            !fareKnown && styles.optionButtonSelected,
+          ]}
+          onPress={() => {
+            setFareKnown(false);
+            setFareRupees("");
+          }}
+        >
+          <Text
+            style={[
+              styles.optionText,
+              !fareKnown && styles.optionTextSelected,
+            ]}
+          >
+            Not sure yet
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={[
+            styles.optionButton,
+            fareKnown && styles.optionButtonSelected,
+          ]}
+          onPress={() => setFareKnown(true)}
+        >
+          <Text
+            style={[
+              styles.optionText,
+              fareKnown && styles.optionTextSelected,
+            ]}
+          >
+            Fixed / Known
+          </Text>
+        </Pressable>
+      </View>
+
+      {fareKnown && (
+        <TextInput
+          style={styles.input}
+          placeholder="Total fare in ₹ (e.g. 150)"
+          value={fareRupees}
+          onChangeText={setFareRupees}
+          keyboardType="decimal-pad"
+        />
+      )}
+      {errorField === "fare" && errorMessage ? (
+        <Text style={styles.error}>{errorMessage}</Text>
+      ) : null}
+
+      {/* 8. Create ride button */}
       <Pressable
         style={[styles.submitButton, submitting && styles.submitButtonDisabled]}
         onPress={handleCreateRide}
@@ -488,14 +559,19 @@ export function CreateScreen({ token, onRideCreated }: Props) {
         initialCoords={mapTarget === "pickup" ? pickupCoords : dropCoords}
         onCancel={() => setMapTarget(null)}
         onConfirm={(coords, suggestedName) => {
+          const validName =
+            suggestedName &&
+            suggestedName !== "Selected location" &&
+            suggestedName !== "Finding place name...";
+
           if (mapTarget === "pickup") {
             setPickupCoords(coords);
-            if (!pickupName.trim() && suggestedName !== "Selected location") {
+            if (validName) {
               setPickupName(suggestedName);
             }
           } else if (mapTarget === "drop") {
             setDropCoords(coords);
-            if (!dropName.trim() && suggestedName !== "Selected location") {
+            if (validName) {
               setDropName(suggestedName);
             }
           }
