@@ -50,7 +50,7 @@ Phone app, React Native (Expo), written in TypeScript. Server: Node.js and Expre
 - [x] 4. Rides tab: see other rides and my rides
 - [x] 5. Request or Ask, then accept or reject, and show status
 - [x] 6. Chat
-- [ ] 7. Profile tab: view and edit my details
+- [x] 7. Profile tab: view and edit my details
 
 ## Flows
 
